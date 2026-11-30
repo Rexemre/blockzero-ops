@@ -1,0 +1,66 @@
+[
+ {
+  "id": "dev",
+  "name": "Development Fund",
+  "role": "Main fund",
+  "status": "active",
+  "chart": true,
+  "color": "#6FE7FF",
+  "decides": "Project lead",
+  "purpose": "Pays for development first (nodes, pool, explorer, bridge, servers, domains) and, from time to time, moves BLOZ into the Growth and Community Funds.",
+  "address": "bz1qmv7lyweytwy807f6yq78zfvhh5ye5y2y0x2gfl"
+ },
+ {
+  "id": "growth",
+  "name": "Growth Fund",
+  "role": "Sub-fund",
+  "status": "active",
+  "chart": true,
+  "color": "#2EE6A8",
+  "decides": "Project lead",
+  "purpose": "Marketing actions, campaigns and rewards to community members. Filled from the Development Fund.",
+  "address": "bz1qtdg3l0lekgppve3wpjx9tuajmqz8ne2qxvdqkq"
+ },
+ {
+  "id": "community",
+  "name": "Community Fund",
+  "role": "Sub-fund",
+  "status": "active",
+  "chart": true,
+  "color": "#FFC857",
+  "decides": "The community",
+  "purpose": "A reserve for the community, used as decided in the group votes on bloz.org (counted by BLOZ held, by person, or both). Filled from the Development Fund.",
+  "address": "bz1ql2lecacrmp2e4cg9gj5um683gya7tg9m5qhahf"
+ },
+ {
+  "id": "projects",
+  "name": "Community Projects treasury",
+  "role": "Separate",
+  "status": "active",
+  "color": "#B794FF",
+  "decides": "The community",
+  "purpose": "Receives payments for community projects as native BLOZ. Not part of the fund flow above.",
+  "address": "bz1qfcf69daey8z3tyvrkykqnrv5vuv5de0xg8zhnp"
+ },
+ {
+  "id": "staking",
+  "chart": true,
+  "name": "BLOZ Staking Pot",
+  "role": "Staking pot",
+  "status": "active",
+  "color": "#FF8FB1",
+  "decides": "Smart contract rules (owner can only pause new stakes or pull back the undistributed pot)",
+  "purpose": "Pays out about 10% of the pot per month to wBLOZ stakers, continuously and claimable by the stakers themselves. Smart contract on BNB Smart Chain, holds wBLOZ. Funded from the Development Fund via the bridge.",
+  "chain": "bsc",
+  "address": "0xF48E77889E9a34444ae9e9BB06A2e90BC6F55533",
+  "token": "0x395B11E87ac0630aF9DC32520f411dB17C13F24C",
+  "decimals": 8,
+  "unit": "wBLOZ",
+  "explorer": "https://bscscan.com/address/",
+  "rpc": "https://bsc-dataseed.bnbchain.org",
+  "topup_txs": [
+   "0xcebcc090c2768377c68351907df0194c3b7f5a08f542c577ad38c92b26647a82",
+   "0x9fe937c1350912716d5158f18b9b28ffd67c1c5319d1214ea8b30299fddebc19"
+  ]
+ }
+]

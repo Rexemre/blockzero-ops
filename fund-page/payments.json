@@ -1,0 +1,145 @@
+{
+ "payments": [
+  {
+   "txid": "2ef471a7d91a8d42079063bc9a1c1a875f1ff0d4372b0a767e0707498c8659a2",
+   "to_address": "bz1qumy2x2fv57taa3p2tkgyj802qtv7wyntvm5kfc",
+   "category": "Bridge reserve",
+   "purpose": "Top-up of the BLOZ/wBLOZ bridge reserve so that every wBLOZ in circulation is backed 1:1 again",
+   "usd_rate": 0.004189,
+   "note": "A first 28 BLOZ top-up on 2026-10-22 was returned to the fund automatically by the bridge (address not yet registered as reserve); this is the final transfer."
+  },
+  {
+   "txid": "ae15fb65141e8ba3166f84f2c0746c901cf05f765c3dd601aa7245aa2e67f564",
+   "to_address": "bz1qfcf69daey8z3tyvrkykqnrv5vuv5de0xg8zhnp",
+   "category": "Community Projects",
+   "purpose": "Community Projects treasury: funds earmarked for community projects; the community decides how they are used.",
+   "usd_rate": 0.003933
+  },
+  {
+   "txid": "aac7a2627522bf3f2f3470c122b41ba69ec87ab5677b78fa0ee5128138412a0a",
+   "to_address": "bz1qg5u5x77x2k5ynfjxryxe5we4rdprdafc76u6ct",
+   "category": "Developer compensation",
+   "purpose": "Developer compensation (paid 2026-06-23) for 30 May - 23 Jun 2026: Block Zero core (RandomX chain, mainnet launch 6 Jun, Development & Growth Fund from block 1500, wallet releases v1.0.0-rc1 to rc34), wBLOZ bridge (live 10 Jun), pool miner and XMRig fork, block explorer, documentation; plus server infrastructure and the bloz.org domain. Paid out as wBLOZ via the bridge to the developer's wallet. Purpose text added retroactively on 2026-10-29. Releases: github.com/Rexemre/blockzero-core/releases",
+   "usd_rate": 0.009167
+  },
+  {
+   "txid": "476444cad783fed6a962fd78f068274d999d296b154e3458f3bd349670c85148",
+   "to_address": "bz1q9zpcrsf7dy8anethdx56kelhce0kugqxvmzhp4",
+   "category": "Developer compensation",
+   "purpose": "Developer compensation (paid 2026-07-17) for 24 Jun - 17 Jul 2026: wallet release v1.0.0-rc35 (one-click Windows installer, CPU mining tab in the wallet), installer and FAQ documentation; plus server infrastructure and the bloz.org domain. Public repository activity in this period is limited to these items. Paid out as wBLOZ via the bridge to the developer's wallet. Purpose text added retroactively on 2026-10-29. Releases: github.com/Rexemre/blockzero-core/releases",
+   "usd_rate": 0.006215
+  },
+  {
+   "txid": "1ee5c1f1acadfc1a86a98d47cb99a4da6dc78c3a5a905d8c41999973013532f5",
+   "to_address": "bz1qg8vawjjn74kh7ty7df6fyv6yzrrfh6lcha9u9q",
+   "category": "Developer compensation",
+   "purpose": "Developer compensation (paid 2026-07-23) for 18 - 23 Jul 2026: Hive OS custom miner package for Block Zero (blockzero-ops, 18 Jul); plus server infrastructure and the bloz.org domain. Little else from this short period is visible in the public repositories. Paid out as wBLOZ via the bridge to the developer's wallet. Purpose text added retroactively on 2026-10-29. Releases: github.com/Rexemre/blockzero-core/releases",
+   "usd_rate": 0.005282
+  },
+  {
+   "txid": "8231e1764dda98aaa753bb2df8862301450d48b5d1cd9cb8cf443114abe74f02",
+   "to_address": "bz1qcnxr6pwlhnxpys2nnn3w5kxfyh3pk6a5z8mxna",
+   "category": "Developer compensation",
+   "purpose": "Retroactive developer compensation (paid 2026-10-03; 80,000 BLOZ in 8 transfers of 10,000) for work since the previous payment, 24 Jul - 3 Oct 2026. Publicly verifiable: bridge health monitoring (23 Sep), bridge relayer fixes (1 Oct), wallet releases v1.0.0-rc36 (fee fix, Boost build fix), rc37 (Satoshi to Rex unit rename) and rc38 (wallet UI and installer wording cleanup); plus server infrastructure and the bloz.org domain. Work on the pool, website and other servers is in private repositories and cannot be verified publicly. Sent to an intermediate wallet of the developer; 69,999 BLOZ of the 80,000 BLOZ sent that day were then wrapped to wBLOZ via the bridge. Purpose text added retroactively on 2026-10-29. Releases: github.com/Rexemre/blockzero-core/releases",
+   "usd_rate": 0.010359,
+   "note": "10,001 BLOZ of the 80,000 BLOZ sent that day: use not yet documented."
+  },
+  {
+   "txid": "14968fb72955b73a179923297a1666e2c0b712333e77b2de9f1bdab7a677a96e",
+   "to_address": "bz1qcnxr6pwlhnxpys2nnn3w5kxfyh3pk6a5z8mxna",
+   "category": "Developer compensation",
+   "purpose": "Retroactive developer compensation (paid 2026-10-03; 80,000 BLOZ in 8 transfers of 10,000) for work since the previous payment, 24 Jul - 3 Oct 2026. Publicly verifiable: bridge health monitoring (23 Sep), bridge relayer fixes (1 Oct), wallet releases v1.0.0-rc36 (fee fix, Boost build fix), rc37 (Satoshi to Rex unit rename) and rc38 (wallet UI and installer wording cleanup); plus server infrastructure and the bloz.org domain. Work on the pool, website and other servers is in private repositories and cannot be verified publicly. Sent to an intermediate wallet of the developer; 69,999 BLOZ of the 80,000 BLOZ sent that day were then wrapped to wBLOZ via the bridge. Purpose text added retroactively on 2026-10-29. Releases: github.com/Rexemre/blockzero-core/releases",
+   "usd_rate": 0.010359,
+   "note": "10,001 BLOZ of the 80,000 BLOZ sent that day: use not yet documented."
+  },
+  {
+   "txid": "26a14b2b95c806f8cf2eb59a99b3c072ccff02b212437949a18aca1cc6bea0f3",
+   "to_address": "bz1qcnxr6pwlhnxpys2nnn3w5kxfyh3pk6a5z8mxna",
+   "category": "Developer compensation",
+   "purpose": "Retroactive developer compensation (paid 2026-10-03; 80,000 BLOZ in 8 transfers of 10,000) for work since the previous payment, 24 Jul - 3 Oct 2026. Publicly verifiable: bridge health monitoring (23 Sep), bridge relayer fixes (1 Oct), wallet releases v1.0.0-rc36 (fee fix, Boost build fix), rc37 (Satoshi to Rex unit rename) and rc38 (wallet UI and installer wording cleanup); plus server infrastructure and the bloz.org domain. Work on the pool, website and other servers is in private repositories and cannot be verified publicly. Sent to an intermediate wallet of the developer; 69,999 BLOZ of the 80,000 BLOZ sent that day were then wrapped to wBLOZ via the bridge. Purpose text added retroactively on 2026-10-29. Releases: github.com/Rexemre/blockzero-core/releases",
+   "usd_rate": 0.010359,
+   "note": "10,001 BLOZ of the 80,000 BLOZ sent that day: use not yet documented."
+  },
+  {
+   "txid": "88fed0dd5ef9f2e294f2060a10595b42a6c467f69e5bd76ff829e09785432e8f",
+   "to_address": "bz1qcnxr6pwlhnxpys2nnn3w5kxfyh3pk6a5z8mxna",
+   "category": "Developer compensation",
+   "purpose": "Retroactive developer compensation (paid 2026-10-03; 80,000 BLOZ in 8 transfers of 10,000) for work since the previous payment, 24 Jul - 3 Oct 2026. Publicly verifiable: bridge health monitoring (23 Sep), bridge relayer fixes (1 Oct), wallet releases v1.0.0-rc36 (fee fix, Boost build fix), rc37 (Satoshi to Rex unit rename) and rc38 (wallet UI and installer wording cleanup); plus server infrastructure and the bloz.org domain. Work on the pool, website and other servers is in private repositories and cannot be verified publicly. Sent to an intermediate wallet of the developer; 69,999 BLOZ of the 80,000 BLOZ sent that day were then wrapped to wBLOZ via the bridge. Purpose text added retroactively on 2026-10-29. Releases: github.com/Rexemre/blockzero-core/releases",
+   "usd_rate": 0.010359,
+   "note": "10,001 BLOZ of the 80,000 BLOZ sent that day: use not yet documented."
+  },
+  {
+   "txid": "57d45f7121b433f97182de5be6726de4de19c9c4ba1ddb0bb52388801a111f85",
+   "to_address": "bz1qcnxr6pwlhnxpys2nnn3w5kxfyh3pk6a5z8mxna",
+   "category": "Developer compensation",
+   "purpose": "Retroactive developer compensation (paid 2026-10-03; 80,000 BLOZ in 8 transfers of 10,000) for work since the previous payment, 24 Jul - 3 Oct 2026. Publicly verifiable: bridge health monitoring (23 Sep), bridge relayer fixes (1 Oct), wallet releases v1.0.0-rc36 (fee fix, Boost build fix), rc37 (Satoshi to Rex unit rename) and rc38 (wallet UI and installer wording cleanup); plus server infrastructure and the bloz.org domain. Work on the pool, website and other servers is in private repositories and cannot be verified publicly. Sent to an intermediate wallet of the developer; 69,999 BLOZ of the 80,000 BLOZ sent that day were then wrapped to wBLOZ via the bridge. Purpose text added retroactively on 2026-10-29. Releases: github.com/Rexemre/blockzero-core/releases",
+   "usd_rate": 0.010359,
+   "note": "10,001 BLOZ of the 80,000 BLOZ sent that day: use not yet documented."
+  },
+  {
+   "txid": "a667cfd1ff96fff8a048ed2cabcc0ad3a27508b8412be782f184f99273a10b17",
+   "to_address": "bz1qcnxr6pwlhnxpys2nnn3w5kxfyh3pk6a5z8mxna",
+   "category": "Developer compensation",
+   "purpose": "Retroactive developer compensation (paid 2026-10-03; 80,000 BLOZ in 8 transfers of 10,000) for work since the previous payment, 24 Jul - 3 Oct 2026. Publicly verifiable: bridge health monitoring (23 Sep), bridge relayer fixes (1 Oct), wallet releases v1.0.0-rc36 (fee fix, Boost build fix), rc37 (Satoshi to Rex unit rename) and rc38 (wallet UI and installer wording cleanup); plus server infrastructure and the bloz.org domain. Work on the pool, website and other servers is in private repositories and cannot be verified publicly. Sent to an intermediate wallet of the developer; 69,999 BLOZ of the 80,000 BLOZ sent that day were then wrapped to wBLOZ via the bridge. Purpose text added retroactively on 2026-10-29. Releases: github.com/Rexemre/blockzero-core/releases",
+   "usd_rate": 0.010359,
+   "note": "10,001 BLOZ of the 80,000 BLOZ sent that day: use not yet documented."
+  },
+  {
+   "txid": "14b2ea387347773f7d256cd5330c02c9533d0a60a28a4a772a19d9fb028b4ade",
+   "to_address": "bz1qcnxr6pwlhnxpys2nnn3w5kxfyh3pk6a5z8mxna",
+   "category": "Developer compensation",
+   "purpose": "Retroactive developer compensation (paid 2026-10-03; 80,000 BLOZ in 8 transfers of 10,000) for work since the previous payment, 24 Jul - 3 Oct 2026. Publicly verifiable: bridge health monitoring (23 Sep), bridge relayer fixes (1 Oct), wallet releases v1.0.0-rc36 (fee fix, Boost build fix), rc37 (Satoshi to Rex unit rename) and rc38 (wallet UI and installer wording cleanup); plus server infrastructure and the bloz.org domain. Work on the pool, website and other servers is in private repositories and cannot be verified publicly. Sent to an intermediate wallet of the developer; 69,999 BLOZ of the 80,000 BLOZ sent that day were then wrapped to wBLOZ via the bridge. Purpose text added retroactively on 2026-10-29. Releases: github.com/Rexemre/blockzero-core/releases",
+   "usd_rate": 0.010359,
+   "note": "10,001 BLOZ of the 80,000 BLOZ sent that day: use not yet documented."
+  },
+  {
+   "txid": "5de1f5a1c5fa7f8fe5ec8d713510bc3e87ad4e7e2c35659e84c870d836bc17cc",
+   "to_address": "bz1qcnxr6pwlhnxpys2nnn3w5kxfyh3pk6a5z8mxna",
+   "category": "Developer compensation",
+   "purpose": "Retroactive developer compensation (paid 2026-10-03; 80,000 BLOZ in 8 transfers of 10,000) for work since the previous payment, 24 Jul - 3 Oct 2026. Publicly verifiable: bridge health monitoring (23 Sep), bridge relayer fixes (1 Oct), wallet releases v1.0.0-rc36 (fee fix, Boost build fix), rc37 (Satoshi to Rex unit rename) and rc38 (wallet UI and installer wording cleanup); plus server infrastructure and the bloz.org domain. Work on the pool, website and other servers is in private repositories and cannot be verified publicly. Sent to an intermediate wallet of the developer; 69,999 BLOZ of the 80,000 BLOZ sent that day were then wrapped to wBLOZ via the bridge. Purpose text added retroactively on 2026-10-29. Releases: github.com/Rexemre/blockzero-core/releases",
+   "usd_rate": 0.010359,
+   "note": "10,001 BLOZ of the 80,000 BLOZ sent that day: use not yet documented."
+  },
+  {
+   "txid": "8683a6011dc04d30bcbdf6d3cc897b2ee066c4fe4fe25cf6f82e24c094110498",
+   "to_address": "bz1q7cgsct9rkyeqlppjjst0ysk9hedgarugqu0v7x",
+   "category": "Bug bounty",
+   "purpose": "Bug bounty thank-you for an unwrap relayer report (wBLOZ to BLOZ bridge relayer). Purpose taken from the transaction comment recorded in the Development Fund wallet at the time of payment; entered on the fund page on 2026-11-08."
+  },
+  {
+   "txid": "794e23146cc27aeb13f917fb44512ab9b7e47ed2d3ed9a6501b72744ace1b2fb",
+   "to_address": "bz1q4tc7lt6qa5q9y2adnt0hfy6unkelph976tr08w",
+   "category": "Developer compensation",
+   "purpose": "Developer compensation (early payment, June 2026). Documented retroactively on 2026-11-17 on the project lead's confirmation; no further itemisation of the work period was recorded at the time.",
+   "usd_rate": 0.004298
+  },
+  {
+   "txid": "5ad33d62d57a6deb3b9d7f494bd0a76b60fedd5b913a27c7950c748c856d12a6",
+   "to_address": "bz1q4l0ua75azsskww9rwejh6a73z7l7pmh4f89fsr",
+   "category": "Developer compensation",
+   "purpose": "Developer compensation (early payment, June 2026). Documented retroactively on 2026-11-17 on the project lead's confirmation; no further itemisation of the work period was recorded at the time.",
+   "usd_rate": 0.009167
+  }
+ ],
+ "notes": [
+  {
+   "txids": [
+    "fda2bc244944adec7e47ee36b6da2757b503092befa72fd041179c690a61d722"
+   ],
+   "label": "Bridge reserve (first top-up, returned by the bridge)"
+  },
+  {
+   "txids": [
+    "687df07c05e64935f7c7faf6629eed481e1afbb0e35b78485621a588d234ea88"
+   ],
+   "label": "5,000 BLOZ wrapped to wBLOZ via the bridge (deposit address of a wrap request; wBLOZ go to a wallet of the project lead, intended as the reward pot of wBLOZ staking). Not a payment to a third party."
+  },
+  {
+   "txids": [
+    "1d7b6494631a9c016f99835f669ec1ab2361eb65dc2ec896192500a8bfa9552b"
+   ],
+   "label": "5,000 BLOZ wrapped to wBLOZ via the bridge (second top-up of the wBLOZ staking reward pot; wBLOZ went to a wallet of the project lead and from there into the staking contract). Not a payment to a third party."
+  }
+ ],
+ "rate_note": "USD values use the daily closing price (UTC) of the wBLOZ/USDT pool on BNB Smart Chain (GeckoTerminal, the same source as the price shown on bloz.org; 1 BLOZ = 1 wBLOZ) on the day of the payment. Liquidity is thin, so these prices are indicative."
+}

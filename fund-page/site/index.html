@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="How the Block Zero funds work: Development Fund, Growth Fund and Community Fund, with live balances and every allocation, read from the blockchain.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Funds - transparency - Block Zero</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/community/assets/community.css?v=60">
+<link rel="stylesheet" href="/community/assets/community-x.css?v=60">
+<link rel="stylesheet" href="/community/assets/landing.css?v=60">
+<link rel="stylesheet" href="/assets/bloz-header.css?v=30">
+<link rel="stylesheet" href="/community/fund/fund.css?v=11">
+<script defer src="/_s/s.js" data-website-id="0dde81dc-477a-4732-94ec-57306ee43406" data-host-url="https://bloz.org/_s"></script>
+<link rel="stylesheet" href="/assets/bloz-links.css?v=2">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<nav class="bz-suite" aria-label="Block Zero sites"><a class="bz-suite-brand" href="/"><img src="/assets/bloz-logo-nav.png" alt="Block Zero" height="52"><span>Block Zero</span></a><div class="bz-suite-links"><div class="bz-dd" data-key="network"><a class="bz-dd-top" href="https://bloz.org/">Network</a><div class="bz-dd-menu" id="bz-dd-network"><a href="https://bloz.org/" class="bz-dd-self">Overview</a><a href="https://bloz.org/#launch">Genesis</a><a href="https://bloz.org/#what">About</a><a href="https://bloz.org/#params">Parameters</a><a href="https://explorer.bloz.org">Explorer</a><a href="https://github.com/Rexemre/blockzero-docs" target="_blank" rel="noopener">Docs</a></div></div><div class="bz-dd" data-key="get"><a class="bz-dd-top" href="https://bloz.org/#mining">Get BLOZ</a><div class="bz-dd-menu" id="bz-dd-get"><a href="https://bloz.org/#mining" class="bz-dd-self">Mine<small>Wallet mining in 3 beginner steps</small></a><a href="https://bloz.org/buy/">Buy<small>wBLOZ on PancakeSwap / MetaMask</small></a><a href="https://bridge.bloz.org">Bridge<small>BLOZ ↔ wBLOZ, 1:1</small></a><a href="https://bloz.org/wallet/">Download wallet<small>Windows · Linux · macOS</small></a></div></div><div class="bz-dd" data-key="community"><a class="bz-dd-top" href="https://bloz.org/community/">Community</a><div class="bz-dd-menu" id="bz-dd-community"><a href="https://bloz.org/community/" class="bz-dd-self">Groups</a><a href="https://bloz.org/community/ai/">AI assistant</a><a href="https://bloz.org/community/badges/">Badges</a><a href="https://bloz.org/community/fund/">Fund transparency<small>Development, Growth &amp; Community funds: income and payments</small></a><a href="https://bloz.org/community/help/">Help &amp; guide</a><a href="https://bloz.org/community/start/" class="bz-dd-cta">Start a project<small>Free for verified members</small></a></div></div></div><span class="bz-suite-live"><span class="dot"></span><span id="suite-height">MAINNET LIVE</span></span></nav>
+<nav class="subnav" aria-label="Account"><div class="subnav-in"></div></nav>
+<main class="wrap fund" id="main">
+<section class="hero2">
+<span class="eyebrow">Transparency</span>
+<h1>Block Zero <em>Funds</em></h1>
+<p class="lead">Block rewards flow into the Development Fund. It pays for development first and, from time to time, moves BLOZ into the Growth Fund and the Community Fund. Every address is public and every balance is read live from the blockchain.</p>
+<p class="fund-upd" id="upd" aria-live="polite"><span class="pulse" aria-hidden="true"></span><span id="updtxt">Loading live data…</span></p>
+</section>
+
+<section class="fcard" aria-labelledby="h-chart">
+<h2 id="h-chart">Balances over time</h2>
+<div class="legend" id="legend"></div>
+<div id="chart" class="chart" role="img" aria-label="Line chart of the balance of each fund over time"></div>
+<p class="fnote" id="chart-note"></p>
+</section>
+
+<section class="fcard" aria-labelledby="h-funds">
+<h2 id="h-funds">The funds</h2>
+<div class="flist" id="flist" role="list"><p class="muted">Loading…</p></div>
+<div id="brwrap" hidden>
+<h3 class="sub">Bridge reserve (separate)</h3>
+<p class="muted fine" id="br-line"></p>
+<div class="meter" role="img" id="brmeter" aria-label="Reserve compared to wBLOZ supply"><i id="brfill"></i></div>
+</div>
+</section>
+
+<section class="fcard" aria-labelledby="h-tx">
+<h2 id="h-tx">Transactions</h2>
+<p class="muted">Payments and transfers of all funds in one list, newest first. Amounts and dates are read from the blockchain; each line links to the transaction in the explorer.</p>
+<div class="chips" id="chips" role="group" aria-label="Filter by fund"></div>
+<div class="tx" id="txlist" role="list"></div>
+<button type="button" class="btn ghost more" id="txmore" hidden></button>
+<p class="fnote" id="tx-total"></p>
+</section>
+
+<section class="fcard" aria-labelledby="h-rules">
+<h2 id="h-rules">Rules</h2>
+<ul class="rules">
+<li id="rule-line"></li>
+<li>Transfers between the public fund addresses are shown as transfers. Only payments to third parties count as spending, and they are listed with a purpose once verified.</li>
+<li class="pend" id="pend" hidden></li>
+</ul>
+</section>
+
+<section class="fcard" aria-labelledby="h-faq">
+<h2 id="h-faq">FAQ</h2>
+<div class="faq">
+<details><summary>Where does the Development Fund get its BLOZ?</summary><p>From block 1500 on, every block pays a share of the block reward to the fund address (consensus minimum 10%, miner default 20%). It comes out of the existing 50 BLOZ reward, so no extra coins are created. Transaction fees are not touched.</p></details>
+<details><summary>How can I check these numbers myself?</summary><p>Open any fund address in the explorer with its Explorer button. The balance and every transaction are listed there.</p></details>
+<details><summary>How current is this page?</summary><p>Balances are re-read from the chain when the page is opened (at most every 10 minutes) and refreshed automatically. Payments are added once they are verified and their purpose is documented.</p></details>
+</div>
+<p class="muted fine">The funds are budgets of the Block Zero project, not an investment product. BLOZ has no promised value, and nothing on this page promises returns, rewards or a listing.</p>
+</section>
+</main>
+<footer class="sitefoot"><div class="sitefoot-top"><span class="brand-text">BLOCK ZERO</span><nav class="sitefoot-links" aria-label="Footer"><a href="/">Home</a><a href="/community/">Groups</a><a href="/community/fund/">Fund transparency</a><a href="/community/badges/">Badges</a><a href="/community/help/">Help &amp; guide</a><a href="/community/start/">Start here</a><a href="https://pool.bloz.org">Pool</a><a href="https://explorer.bloz.org">Explorer</a><a href="https://bridge.bloz.org">Bridge</a><a href="https://discord.gg/FbJzrwAU2W" rel="noopener">Discord</a><a href="https://github.com/Rexemre/blockzero-docs" rel="noopener">Docs</a></nav></div><p class="copy">A second chance at Genesis.</p></footer>
+<script src="/assets/bloz-header.js?v=32" defer></script>
+<script src="/community/assets/common.js?v=60" defer></script>
+<script src="/community/fund/fund.js?v=15" defer></script>
+<script src="/assets/bloz-links.js?v=2" defer></script>
+</body>
+</html>
