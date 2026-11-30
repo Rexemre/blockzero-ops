@@ -1,8 +1,21 @@
 diff --git a/app/api/coreApi.js b/app/api/coreApi.js
-index 2ba93a6..482509e 100644
+index 2ba93a6..0866d3d 100644
 --- a/app/api/coreApi.js
 +++ b/app/api/coreApi.js
-@@ -529,6 +529,14 @@ async function getTxStats(dataPtCount, blockStart, blockEnd) {
+@@ -272,6 +272,12 @@ function getNetworkHashrate(blockCount) {
+ 	});
+ }
+ 
++function getNetworkHashrateRecent(blockCount) {
++	return tryCacheThenRpcApi(miscCache, "getNetworkHashrateRecent-" + blockCount, ONE_MIN, function() {
++		return rpcApi.getNetworkHashrate(blockCount);
++	});
++}
++
+ function getBlockStats(hash) {
+ 	return tryCacheThenRpcApi(miscCache, "getBlockStats-" + hash, FIFTEEN_MIN, function() {
+ 		return rpcApi.getBlockStats(hash);
+@@ -529,6 +535,14 @@ async function getTxStats(dataPtCount, blockStart, blockEnd) {
  		blockEnd += getblockchaininfo.blocks;
  	}
  
@@ -17,7 +30,7 @@ index 2ba93a6..482509e 100644
  	const promises = [];
  
  	const blockCount = Math.floor((blockEnd - blockStart) / dataPtCount) || 1;
-@@ -552,7 +560,7 @@ async function getTxStats(dataPtCount, blockStart, blockEnd) {
+@@ -552,7 +566,7 @@ async function getTxStats(dataPtCount, blockStart, blockEnd) {
  
  	//console.log(results);
  
@@ -26,7 +39,7 @@ index 2ba93a6..482509e 100644
  		// recently started node - no meaningful data to return
  		return null;
  	}
-@@ -577,7 +585,11 @@ async function getTxStats(dataPtCount, blockStart, blockEnd) {
+@@ -577,7 +591,11 @@ async function getTxStats(dataPtCount, blockStart, blockEnd) {
  		}
  	}
  
@@ -39,6 +52,14 @@ index 2ba93a6..482509e 100644
  
  	miscCache.set(cacheKey, summary, 60 * ONE_MIN);
  
+@@ -2268,6 +2286,7 @@ module.exports = {
+ 	getSmartFeeEstimate: getSmartFeeEstimate,
+ 	getUtxoSetSummary: getUtxoSetSummary,
+ 	getNetworkHashrate: getNetworkHashrate,
++	getNetworkHashrateRecent: getNetworkHashrateRecent,
+ 	getBlockStats: getBlockStats,
+ 	getBlockStatsByHeight: getBlockStatsByHeight,
+ 	getBlocksStatsByHeight: getBlocksStatsByHeight,
 diff --git a/app/coins/btc.js b/app/coins/btc.js
 index 3273b66..283c14e 100644
 --- a/app/coins/btc.js
@@ -157,6 +178,23 @@ index 0cfd0e9..f0e222c 100644
  	}
  
  	return null;
+diff --git a/docs/api.js b/docs/api.js
+index 9b88363..d205259 100644
+--- a/docs/api.js
++++ b/docs/api.js
+@@ -139,6 +139,12 @@ module.exports = {
+ 			"url":"/mining/hashrate",
+ 			"desc":"Returns the network hash rate, estimated over the last 1, 7, 30, 90, and 365 days."
+ 		},
++		{
++			"category":"mining",
++			"url":"/mining/hashrate/blocks/$COUNT",
++			"desc":"Returns the network hash rate (H/s) estimated over the last COUNT blocks (1-2016), or since the last difficulty adjustment with COUNT=-1. Short windows react faster but are noisier; cached for 1 minute.",
++			"testUrl":"/mining/hashrate/blocks/12"
++		},
+ 		{
+ 			"category":"mining",
+ 			"url":"/mining/diff-adj-estimate",
 diff --git a/public/img/network-mainnet/android-chrome-192x192.png b/public/img/network-mainnet/android-chrome-192x192.png
 index 5fb34e1dfbd1bc6dd53e07af7445b415b74c61a2..040b89af8538b54fd19afe39adcc07d47b7aafcf 100644
 GIT binary patch
@@ -7436,6 +7474,45 @@ index e9ee6d2..1128f91 100644
 -}
 +}
 \ No newline at end of file
+diff --git a/routes/apiRouter.js b/routes/apiRouter.js
+index cd44069..aa9d045 100644
+--- a/routes/apiRouter.js
++++ b/routes/apiRouter.js
+@@ -731,6 +731,34 @@ router.get("/mining/hashrate", asyncHandler(async (req, res, next) => {
+ 	}
+ }));
+ 
++// BLOZ: hash rate over a custom number of recent blocks (1-2016, or -1 = since the last difficulty adjustment)
++router.get("/mining/hashrate/blocks/:count", asyncHandler(async (req, res, next) => {
++	try {
++		const count = parseInt(req.params.count);
++		if (!Number.isInteger(count) || !(count == -1 || (count >= 1 && count <= 2016))) {
++			res.status(400);
++			res.json({error: "count must be an integer from 1 to 2016, or -1 for blocks since the last difficulty adjustment"});
++			return;
++		}
++
++		const [hashrate, chainInfo] = await Promise.all([coreApi.getNetworkHashrateRecent(count), coreApi.getBlockchainInfo()]);
++
++		res.json({
++			blocks: count,
++			height: chainInfo.blocks,
++			hashrate: Math.round(hashrate),
++			unit: "H/s"
++		});
++
++	} catch (e) {
++		utils.logError("bloz-hashrate-blocks", e);
++
++		res.json({
++			error: typeof(e) == "string" ? e : utils.stringifySimple(e)
++		});
++	}
++}));
++
+ router.get("/mining/diff-adj-estimate", asyncHandler(async (req, res, next) => {
+ 	const { perfId, perfResults } = utils.perfLogNewItem({action:"api.diff-adj-estimate"});
+ 	res.locals.perfId = perfId;
 diff --git a/views/includes/blocks-list.pug b/views/includes/blocks-list.pug
 index 66dbe63..f6104d5 100644
 --- a/views/includes/blocks-list.pug

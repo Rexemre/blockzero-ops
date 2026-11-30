@@ -4,7 +4,8 @@ The mainnet explorer runs upstream [btc-rpc-explorer](https://github.com/janosid
 at commit `26e282a06e87b645c6e0687e2503d26d1e623dea` with local BLOZ changes.
 
 - `bloz-mainnet.patch` – `git diff --binary` of the live checkout (BLOZ coin config and units, supply/tx stats,
-  BLOZ branding and icons, unified bloz.org suite header, Ask AI dock in `views/layout.pug`).
+  BLOZ branding and icons, unified bloz.org suite header, Ask AI dock in `views/layout.pug`,
+  `GET /api/mining/hashrate/blocks/:count` = `getnetworkhashps count`, 1-2016 or -1, 1-min cache).
 - `bloz-theme.css` – copy to `public/style/bloz-theme.css`.
 
 Apply on a clean checkout:
@@ -17,4 +18,4 @@ cp ../bloz-theme.css public/style/bloz-theme.css
 ```
 
 Runtime settings come from `systemd/blockzero-mainnet-explorer.env.example` (never commit the real `.env`).
-Snapshot taken 2026-10-28.
+Snapshot taken 2026-11-30.
