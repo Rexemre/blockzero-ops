@@ -86,7 +86,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=marlon
+User=<service-user>
 ExecStart=/home/USER/blockzero-core/build/bin/bitcoind -testnet -datadir=/home/USER/.bzero
 Restart=on-failure
 RestartSec=10
@@ -102,7 +102,7 @@ pkill -x bitcoind 2>/dev/null            # stop any manual instance first
 sudo cp ~/blockzero-testnet.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now blockzero-testnet
-sudo loginctl enable-linger marlon       # run without an open login session
+sudo loginctl enable-linger <service-user>       # run without an open login session
 systemctl status blockzero-testnet --no-pager
 ```
 
