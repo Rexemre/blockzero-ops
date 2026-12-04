@@ -1,0 +1,64 @@
+--- /opt/sites-backups/app.js.vor-hochkomma	2026-12-04 20:46:49.000000000 +0000
++++ app.js	2026-12-04 22:59:52.024621067 +0000
+@@ -2,6 +2,10 @@
+ 
+ "use strict";
+ 
++// Tausendertrennzeichen im Explorer: Hochkomma statt Komma (Marlon 04.12.2026)
++const _bzLocale = Number.prototype.toLocaleString;
++Number.prototype.toLocaleString = function(l, o) { const r = _bzLocale.call(this, l || "en-US", o); return (l === undefined || l === "en-US") ? r.replace(/,/g, "'") : r; };
++
+ const os = require('os');
+ const path = require('path');
+ const dotenv = require("dotenv");
+--- /opt/sites-backups/utils.js.vor-hochkomma	2026-12-04 22:50:00.594914352 +0000
++++ app/utils.js	2026-12-04 22:59:52.023621073 +0000
+@@ -330,7 +330,7 @@
+ // ref: https://stackoverflow.com/a/2901298/673828
+ function addThousandsSeparators(x) {
+ 	let parts = x.toString().split(".");
+-	parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
++	parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+ 
+ 	return parts.join(".");
+ }
+--- /opt/sites-backups/index.pug.vor-hochkomma	2026-12-04 22:49:50.198972478 +0000
++++ views/index.pug	2026-12-04 23:00:35.389380288 +0000
+@@ -63,7 +63,7 @@
+ 					.bz-stat-value(data-bz="supply") …
+ 					.bz-progress
+ 						span(data-bz="supplyBar", style="width: 0%")
+-					.bz-stat-sub(data-bz="supplySub") of 21,000,000 BLOZ max supply
++					.bz-stat-sub(data-bz="supplySub") of 21'000'000 BLOZ max supply
+ 				a.bz-stat(href="./mempool-summary")
+ 					i.bi-hourglass-split
+ 					.bz-stat-label Mempool
+@@ -153,7 +153,7 @@
+ 		(function() {
+ 			var lastHeight = null;
+ 
+-			function fmtInt(n) { return Number(n).toLocaleString("en-US"); }
++			function fmtInt(n) { return Number(n).toLocaleString("en-US").replace(/,/g, "'"); }
+ 			function fmtDur(sec) {
+ 				sec = Math.max(0, Math.round(sec));
+ 				var m = Math.floor(sec / 60), s = sec % 60;
+@@ -191,7 +191,7 @@
+ 				if (d.supply != null) {
+ 					var pct = d.supply / d.maxSupply * 100;
+ 					set("supply", fmtInt(Math.round(d.supply)) + "<small> BLOZ</small>");
+-					set("supplySub", pct.toFixed(2) + "% of the 21,000,000 BLOZ max supply");
++					set("supplySub", pct.toFixed(2) + "% of the 21'000'000 BLOZ max supply");
+ 					document.querySelector('[data-bz="supplyBar"]').style.width = Math.max(0.5, pct) + "%";
+ 				}
+ 				set("mempool", fmtInt(d.mempoolTxCount) + "<small> tx</small>");
+--- /opt/sites-backups/shared-mixins.pug.vor-hochkomma	2026-12-04 22:50:31.038744202 +0000
++++ views/includes/shared-mixins.pug	2026-12-04 22:59:52.024621067 +0000
+@@ -378,7 +378,7 @@
+ 	//- Beträge unter 0,01 BLOZ als rex (1 BLOZ = 100'000'000 rex), Tooltip mit der jeweils anderen Einheit
+ 	- var useRex = userSettings.displayCurrency == "btc" && Math.abs(val) < 0.01;
+ 	- var parts = utils.formatCurrencyAmount(val, useRex ? "sat" : userSettings.displayCurrency);
+-	- var otherUnitTip = useRex ? `${utils.formatCurrencyAmount(val, "btc").simpleVal} BLOZ` : (userSettings.displayCurrency == "btc" ? `${utils.formatCurrencyAmount(val, "sat").intVal.toLocaleString("en-US")} rex` : false);
++	- var otherUnitTip = useRex ? `${utils.formatCurrencyAmount(val, "btc").simpleVal} BLOZ` : (userSettings.displayCurrency == "btc" ? `${utils.formatCurrencyAmount(val, "sat").intVal.toLocaleString("en-US").replace(/,/g, "'")} rex` : false);
+ 
+ 	//span #{JSON.stringify(parts)}
+ 
