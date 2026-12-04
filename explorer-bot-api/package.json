@@ -1,0 +1,14 @@
+{
+  "name": "blockzero-explorer-bot-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Stable JSON API for Block Zero Telegram monitoring bot",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

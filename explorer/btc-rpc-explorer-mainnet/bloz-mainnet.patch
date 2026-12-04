@@ -1,5 +1,39 @@
+diff --git a/app.js b/app.js
+index 0f797c1..08c5c41 100755
+--- a/app.js
++++ b/app.js
+@@ -352,6 +352,20 @@ cdnItems.forEach(item => {
+ });
+ 
+ 
++// Block Zero: electrum-client throws from its socket handler when a response arrives
++// for a request it no longer tracks (timeout, error reply without id). That used to
++// kill the whole explorer (44 restarts/week, Dec 2026). Log it and keep serving.
++process.on("uncaughtException", (err) => {
++	if (err && err.message && err.message.indexOf("Error getting callback while handling response") >= 0) {
++		debugErrorLog("electrum-client stray response ignored: " + err.message);
++
++		return;
++	}
++
++	console.error(err);
++	process.exit(1);
++});
++
+ process.on("unhandledRejection", (reason, p) => {
+ 	debugLog("Unhandled Rejection at: Promise", p, "reason:", reason, "stack:", (reason != null ? reason.stack : "null"));
+ });
+@@ -1262,7 +1276,7 @@ expressApp.use(function(err, req, res, next) {
+ 	res.status(err.status || 500);
+ 	res.render('error', {
+ 		message: err.message,
+-		error: {}
++		error: {status: err.status || 500}
+ 	});
+ });
+ 
 diff --git a/app/api/coreApi.js b/app/api/coreApi.js
-index 2ba93a6..0866d3d 100644
+index 2ba93a6..cb905dd 100644
 --- a/app/api/coreApi.js
 +++ b/app/api/coreApi.js
 @@ -272,6 +272,12 @@ function getNetworkHashrate(blockCount) {
@@ -15,7 +49,28 @@ index 2ba93a6..0866d3d 100644
  function getBlockStats(hash) {
  	return tryCacheThenRpcApi(miscCache, "getBlockStats-" + hash, FIFTEEN_MIN, function() {
  		return rpcApi.getBlockStats(hash);
-@@ -529,6 +535,14 @@ async function getTxStats(dataPtCount, blockStart, blockEnd) {
+@@ -325,6 +331,9 @@ function getUtxoSetSummary(useCoinStatsIndexIfAvailable=true, useCacheIfAvailabl
+ 
+ async function getNextBlockEstimate() {
+ 	const blockTemplate = await getBlockTemplate();
++	if (!blockTemplate.transactions) {
++		blockTemplate.transactions = [];
++	}
+ 
+ 	let minFeeRate = 1000000;
+ 	let maxFeeRate = 0;
+@@ -425,7 +434,9 @@ async function getNextBlockEstimate() {
+ 
+ 	const subsidy = coinConfig.blockRewardFunction(blockTemplate.height, global.activeBlockchain);
+ 
+-	const totalFees = new Decimal(blockTemplate.coinbasevalue).dividedBy(SATS_PER_BTC).minus(new Decimal(subsidy));
++	// Block Zero: the dev-fund share is not part of coinbasevalue, so "coinbasevalue - subsidy"
++	// goes negative; sum the template's own fees instead.
++	const totalFees = blockTemplate.transactions.reduce((sum, tx) => sum.plus(tx.fee || 0), new Decimal(0)).dividedBy(SATS_PER_BTC);
+ 
+ 	return {
+ 		blockTemplate: blockTemplate,
+@@ -529,6 +540,14 @@ async function getTxStats(dataPtCount, blockStart, blockEnd) {
  		blockEnd += getblockchaininfo.blocks;
  	}
  
@@ -30,7 +85,7 @@ index 2ba93a6..0866d3d 100644
  	const promises = [];
  
  	const blockCount = Math.floor((blockEnd - blockStart) / dataPtCount) || 1;
-@@ -552,7 +566,7 @@ async function getTxStats(dataPtCount, blockStart, blockEnd) {
+@@ -552,7 +571,7 @@ async function getTxStats(dataPtCount, blockStart, blockEnd) {
  
  	//console.log(results);
  
@@ -39,7 +94,7 @@ index 2ba93a6..0866d3d 100644
  		// recently started node - no meaningful data to return
  		return null;
  	}
-@@ -577,7 +591,11 @@ async function getTxStats(dataPtCount, blockStart, blockEnd) {
+@@ -577,7 +596,11 @@ async function getTxStats(dataPtCount, blockStart, blockEnd) {
  		}
  	}
  
@@ -52,7 +107,28 @@ index 2ba93a6..0866d3d 100644
  
  	miscCache.set(cacheKey, summary, 60 * ONE_MIN);
  
-@@ -2268,6 +2286,7 @@ module.exports = {
+@@ -1831,6 +1854,11 @@ function buildMempoolSummary(statusId, ageBuckets, sizeBuckets, statusFunc) {
+ 				}
+ 			}
+ 
++			// Block Zero: empty mempool -> totalWeight 0, no bucket found; keep bucket 0
++			if (topIndex < 0) {
++				topIndex = 0;
++			}
++
+ 			summary.satoshiPerByteBucketLabels = summary.satoshiPerByteBucketLabels.slice(0, topIndex);
+ 
+ 			if (topIndex < feeBucketMaxCount) {
+@@ -1854,7 +1882,7 @@ function buildMempoolSummary(statusId, ageBuckets, sizeBuckets, statusFunc) {
+ 				satoshiPerByteBucketMaxima = satoshiPerByteBucketMaxima.slice(0, topIndex + 1);
+ 			}
+ 
+-			summary["averageFee"] = summary["totalFees"] / summary["count"];
++			summary["averageFee"] = summary["count"] > 0 ? (summary["totalFees"] / summary["count"]) : 0;
+ 			summary["averageFeePerByte"] = summary["totalFees"] / summary["totalBytes"];
+ 
+ 			summary["satoshiPerByteBucketMaxima"] = satoshiPerByteBucketMaxima;
+@@ -2268,6 +2296,7 @@ module.exports = {
  	getSmartFeeEstimate: getSmartFeeEstimate,
  	getUtxoSetSummary: getUtxoSetSummary,
  	getNetworkHashrate: getNetworkHashrate,
@@ -60,6 +136,36 @@ index 2ba93a6..0866d3d 100644
  	getBlockStats: getBlockStats,
  	getBlockStatsByHeight: getBlockStatsByHeight,
  	getBlocksStatsByHeight: getBlocksStatsByHeight,
+diff --git a/app/api/electrumAddressApi.js b/app/api/electrumAddressApi.js
+index eca12fc..c4e3318 100644
+--- a/app/api/electrumAddressApi.js
++++ b/app/api/electrumAddressApi.js
+@@ -173,6 +173,12 @@ function getAddressDetails(address, scriptPubkey, sort, limit, offset) {
+ 			return;
+ 		}
+ 
++		if (!scriptPubkey) {
++			reject({error: "Unsupported address", userText: "This address type cannot be looked up."});
++
++			return;
++		}
++
+ 		var addrScripthash = hexEnc.stringify(sha256(hexEnc.parse(scriptPubkey)));
+ 		addrScripthash = addrScripthash.match(/.{2}/g).reverse().join("");
+ 
+diff --git a/app/api/rpcApi.js b/app/api/rpcApi.js
+index 6cd9133..ad2cb0b 100644
+--- a/app/api/rpcApi.js
++++ b/app/api/rpcApi.js
+@@ -261,7 +261,7 @@ function getBlockByHash(blockHash) {
+ 				// the block is pruned, use `getblockheader` instead
+ 				debugLog('getblock failed, falling back to getblockheader', blockHash, err);
+ 				return getRpcDataWithParams({method:"getblockheader", parameters:[blockHash]})
+-					.then(function(block) { block.tx = []; return block });
++					.then(function(block) { if (!block) { throw new Error("Block not found: " + blockHash); } block.tx = []; return block });
+ 		}).then(function(block) {
+ 				block.subsidy = coinConfig.blockRewardFunction(block.height, global.activeBlockchain);
+ 				return block;
 diff --git a/app/coins/btc.js b/app/coins/btc.js
 index 3273b66..f90134f 100644
 --- a/app/coins/btc.js
@@ -115,6 +221,45 @@ index 3273b66..f90134f 100644
  	baseCurrencyUnit:currencyUnits[3],
  	defaultCurrencyUnit:currencyUnits[0],
  	feeSatoshiPerByteBucketMaxima: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 50, 75, 100, 150],
+diff --git a/app/config.js b/app/config.js
+index 08f060d..1e1913f 100644
+--- a/app/config.js
++++ b/app/config.js
+@@ -224,13 +224,12 @@ module.exports = {
+ 			txOutputMaxDefaultDisplay:10
+ 		},
+ 		valueDisplayMaxLargeDigits: 4,
+-		prioritizedToolIdsList: [0, 10, 11, 9, 3, 4, 16, 12, 2, 5, 15, 1, 6, 7, 13, 8],
++		prioritizedToolIdsList: [0, 10, 11, 9, 3, 4, 16, 12, 2, 5, 15, 1, 6, 7],
+ 		toolSections: [
+ 			{name: "Basics", items: [0, 2]},
+-			{name: "Mempool", items: [4, 16, 5]},
++			{name: "Mempool", items: [4, 16, 14, 5]},
+ 			{name: "Analysis", items: [9, 18, 10, 11, 12, 3, 20]},
+-			{name: "Technical", items: [15, 6, 7, 1]},
+-			{name: "Fun", items: [8, 17, 19, 13]},
++			{name: "Technical", items: [15, 1]},
+ 		]
+ 	},
+ 
+@@ -243,7 +242,7 @@ module.exports = {
+ 	/* 2 */		{name:"Browse Blocks", url:"./blocks", desc:"Browse all blocks in the blockchain.", iconClass:"bi-boxes"},
+ 	/* 3 */		{name:"Transaction Stats", url:"./tx-stats", desc:"See graphs of total transaction volume and transaction rates.", iconClass:"bi-graph-up"},
+ 
+-	/* 4 */		{name:"Mempool Summary", url:"./mempool-summary", desc:"Detailed summary of the current mempool for this node.", iconClass:"bi-hourglass-split"},
++	/* 4 */		{name:"Mempool Summary", url:"./mempool-summary", desc:"Fee rates, sizes and ages of unconfirmed transactions.", iconClass:"bi-hourglass-split"},
+ 	/* 5 */		{name:"Browse Mempool", url:"./mempool-transactions", desc:"Browse unconfirmed/pending transactions.", iconClass:"bi-book"},
+ 
+ 	/* 6 */		{name:"RPC Browser", url:"./rpc-browser", desc:"Browse the RPC functionality of this node. See docs and execute commands.", iconClass:"bi-journal-text"},
+@@ -251,7 +250,7 @@ module.exports = {
+ 
+ 	/* 8 */		{name:(coins[currentCoin].name + " Fun"), url:"./fun", desc:"Curated fun/interesting historical blockchain data.", iconClass:"bi-flag"},
+ 
+-	/* 9 */		{name:"Mining Summary", url:"./mining-summary", desc:"Summary of recent data about miners.", iconClass:"bi-hammer"},
++	/* 9 */		{name:"Mining Summary", url:"./mining-summary", desc:"Who found the recent blocks, with rewards and fees.", iconClass:"bi-hammer"},
+ 	/* 10 */	{name:"Block Stats", url:"./block-stats", desc:"Summary data for blocks in configurable range.", iconClass:"bi-stack"},
+ 	/* 11 */	{name:"Block Analysis", url:"./block-analysis", desc:"Summary analysis for all transactions in a block.", iconClass:"bi-chevron-double-down"},
+ 	/* 12 */	{name:"Difficulty History", url:"./difficulty-history", desc:"Details of difficulty changes over time.", iconClass:"bi-clock-history"},
 diff --git a/app/currencies.js b/app/currencies.js
 index 603be31..ffd1624 100644
 --- a/app/currencies.js
@@ -188,10 +333,124 @@ index 0cfd0e9..f0e222c 100644
  
  	return null;
 diff --git a/docs/api.js b/docs/api.js
-index 9b88363..d205259 100644
+index 9b88363..f2c57a6 100644
 --- a/docs/api.js
 +++ b/docs/api.js
-@@ -139,6 +139,12 @@ module.exports = {
+@@ -3,33 +3,41 @@ module.exports = {
+ 	"baseUrl": "/api",
+ 
+ 	"routes":[
++		// Block Zero
++		{
++			"category":"network",
++			"url":"/bz/overview",
++			"desc":"Block Zero network overview in one call (cached 30 s): height, tip time, average block time and hashrate over the last 144 blocks, difficulty, circulating supply vs. 21M max supply, mempool, peers, next halving and which payout addresses / pools found the last 144 blocks.",
++			"testUrl":"/bz/overview"
++		},
++
+ 		// blocks
+ 		{
+ 			"category":"blocks",
+ 			"url":"/block/$HASH",
+ 			"desc":"Returns the details of the block with the given hash.",
+-			"testUrl":"/block/0000000000000000001c8018d9cb3b742ef25114f27563e3fc4a1902167f9893"
++			"testUrl":"/block/e5f76a4b43d9a2fb6c9ad7b01ff7795c616a7bd7caf354b6dd5b3297bfe1e08e"
+ 		},
+ 
+ 		{
+ 			"category":"blocks",
+ 			"url":"/block/$HEIGHT",
+ 			"desc":"Returns the details of the block at the given height.",
+-			"testUrl":"/block/123456"
++			"testUrl":"/block/24000"
+ 		},
+ 		
+ 		{
+ 			"category":"blocks",
+ 			"url":"/block/header/$HASH",
+ 			"desc":"Returns the details of the block header with the given hash.",
+-			"testUrl":"/block/header/0000000000000000001c8018d9cb3b742ef25114f27563e3fc4a1902167f9893"
++			"testUrl":"/block/header/e5f76a4b43d9a2fb6c9ad7b01ff7795c616a7bd7caf354b6dd5b3297bfe1e08e"
+ 		},
+ 
+ 		{
+ 			"category":"blocks",
+ 			"url":"/block/header/$HEIGHT",
+ 			"desc":"Returns the details of the block header at the given height.",
+-			"testUrl":"/block/header/123456"
++			"testUrl":"/block/header/24000"
+ 		},
+ 
+ 		{
+@@ -46,7 +54,7 @@ module.exports = {
+ 			"category":"transactions",
+ 			"url":"/tx/$TXID",
+ 			"desc":"Returns the details of the transaction with the given txid.",
+-			"testUrl": "/tx/f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16"
++			"testUrl": "/tx/88a818d9a347fed21389e2b32a0bdbda2eac7917f5d7078540c4008ef0ce4103"
+ 		},
+ 		{
+ 			"category":"transactions",
+@@ -63,7 +71,7 @@ module.exports = {
+ 		{
+ 			"category":"blockchain",
+ 			"url":"/blockchain/coins",
+-			"desc":"Returns the current supply of Bitcoin. An estimate using a checkpoint can be returned in 2 cases: on 'slow' devices, and before the UTXO Set snapshot is loaded."
++			"desc":"Returns the current supply of BLOZ. An estimate using a checkpoint can be returned in 2 cases: on 'slow' devices, and before the UTXO Set snapshot is loaded."
+ 		},
+ 		{
+ 			"category":"blockchain",
+@@ -90,55 +98,25 @@ module.exports = {
+ 				"offset":"Offset into transactions",
+ 				"sort":"Sorting direction for transactions ('desc'=new first, 'asc'=old first)"
+ 			},
+-			"testUrl":"/address/34rng4QwB5pHUbGDJw1JxjLwgEU8TQuEqv"
++			"testUrl":"/address/bz1qmv7lyweytwy807f6yq78zfvhh5ye5y2y0x2gfl"
+ 		},
+ 
+ 
+ 
+ 
+ 
+-		// xyz-pubs
+-		{
+-			"category":"xpubs",
+-			"url":"/xyzpub/$XPUB",
+-			"desc":"Returns details for the specified extended public key, including related keys and addresses.",
+-			"optionalParams": {
+-				"limit":"The number of addresses to return",
+-				"offset":"Offset into the list of addresses"
+-			},
+-			"testUrl": "/util/xyzpub/xpub6EuV33a2DXxAhoJTRTnr8qnysu81AA4YHpLY6o8NiGkEJ8KADJ35T64eJsStWsmRf1xXkEANVjXFXnaUKbRtFwuSPCLfDdZwYNZToh4LBCd"
+-		},
+-		{
+-			"category":"xpubs",
+-			"url":"/xyzpub/addresses/$XPUB",
+-			"desc":"Returns a list of addresses derived from the given [xyz]pub.",
+-			"optionalParams": {
+-				"receiveOrChange":"0 for 'receive' addresses (default); 1 for 'change' addresses",
+-				"limit":"Number of addresses to return",
+-				"offset":"Offset into addresses"
+-			},
+-			"testUrl":"/xyzpub/addresses/xpub6EuV33a2DXxAhoJTRTnr8qnysu81AA4YHpLY6o8NiGkEJ8KADJ35T64eJsStWsmRf1xXkEANVjXFXnaUKbRtFwuSPCLfDdZwYNZToh4LBCd"
+-		},
+-		{
+-			"category":"xpubs",
+-			"url":"/xyzpub/txids/$XPUB",
+-			"desc":"Returns a list of transaction IDs associated with the given [xyz]pub.",
+-			"optionalParams": {
+-				"gapLimit":"Limit of empty addresses to end searching for transactions (default: 20)",
+-				"addressLimit":"Forced limit on the number of addresses to search through (both 'receive' and 'change' addresses up to this number will be searched)"
+-			},
+-			"testUrl":"/xyzpub/txids/xpub6EuV33a2DXxAhoJTRTnr8qnysu81AA4YHpLY6o8NiGkEJ8KADJ35T64eJsStWsmRf1xXkEANVjXFXnaUKbRtFwuSPCLfDdZwYNZToh4LBCd"
+-		},
+-
+-
+-
+-
+ 		// mining
+ 		{
+ 			"category":"mining",
  			"url":"/mining/hashrate",
  			"desc":"Returns the network hash rate, estimated over the last 1, 7, 30, 90, and 365 days."
  		},
@@ -204,6 +463,94 @@ index 9b88363..d205259 100644
  		{
  			"category":"mining",
  			"url":"/mining/diff-adj-estimate",
+@@ -176,15 +154,10 @@ module.exports = {
+ 
+ 
+ 		// mempool
+-		{
+-			"category":"mempool",
+-			"url":"/mempool/count",
+-			"desc":"Returns the number of transactions in Bitcoin Core's mempool."
+-		},
+ 		{
+ 			"category":"mempool",
+ 			"url":"/mempool/summary",
+-			"desc":"Returns a summary of Bitcoin Core's mempool (full output from 'getmempoolinfo')",
++			"desc":"Returns a summary of the node's mempool (full output from 'getmempoolinfo')",
+ 			"example": {"loaded":true,"size":225,"bytes":76209,"usage":410496,"total_fee":0.01763495,"maxmempool":15000000,"mempoolminfee":0.00001,"minrelaytxfee":0.00001,"unbroadcastcount":0}
+ 		},
+ 		{
+@@ -196,70 +169,6 @@ module.exports = {
+ 
+ 
+ 
+-		// price
+-		{
+-			"category":"price",
+-			"url":"/price",
+-			"desc":"Returns the price of 1 BTC, in USD, EUR, GBP, and XAU",
+-			"optionalParams": {
+-				"format":"Set to 'true' to include thousands-separator formatting in results"
+-			}
+-		},
+-		{
+-			"category":"price",
+-			"url":"/price/marketcap",
+-			"desc":"Returns the market cap of Bitcoin, in USD, EUR, GBP, XAU",
+-		},
+-		{
+-			"category":"price",
+-			"url":"/price/sats",
+-			"desc":"Returns the price of 1 unit of [USD, EUR, GBP, XAU] (e.g. 1 \"usd\") in satoshis (aka \"Moscow Time\")",
+-		},
+-
+-
+-
+-
+-		// fun
+-		{
+-			"category":"fun",
+-			"url":"/quotes/all",
+-			"desc":"Returns the full curated list of Bitcoin quotes.",
+-		},
+-		{
+-			"category":"fun",
+-			"url":"/quotes/$INDEX",
+-			"desc":"Returns the Bitcoin quote with the given index from the curated list.",
+-			"testUrl": "/quotes/0"
+-		},
+-		{
+-			"category":"fun",
+-			"url":"/quotes/random",
+-			"desc":"Returns a random Bitcoin quote from the curated list."
+-		},
+-		{
+-			"category":"fun",
+-			"url":"/holidays/all",
+-			"desc":"Returns the full curated list of Bitcoin Holidays."
+-		},
+-		{
+-			"category":"fun",
+-			"url":"/holidays/today",
+-			"desc":"Returns the Bitcoin Holidays celebrated 'today' (i.e. at the time the API call is made).",
+-			"optionalParams": {
+-				"tzOffset":"The number of hours to offset from UTC for the caller's local timezone, e.g. \"-5\" for EST"
+-			},
+-			"testUrl": "/holidays/today?tzOffset=-5"
+-		},
+-		{
+-			"category":"fun",
+-			"url":"/holidays/$DAY",
+-			"desc":"Returns the Bitcoin Holidays celebrated on the specified day, using one of the following formats: yyyy-MM-DD, MM-DD.",
+-			"testUrl": "/holidays/01-03"
+-		},
+-
+-
+-
+-
+ 		// admin
+ 		{
+ 			"category":"admin",
 diff --git a/public/img/network-mainnet/android-chrome-192x192.png b/public/img/network-mainnet/android-chrome-192x192.png
 index 5fb34e1dfbd1bc6dd53e07af7445b415b74c61a2..040b89af8538b54fd19afe39adcc07d47b7aafcf 100644
 GIT binary patch
@@ -7484,10 +7831,121 @@ index e9ee6d2..1128f91 100644
 +}
 \ No newline at end of file
 diff --git a/routes/apiRouter.js b/routes/apiRouter.js
-index cd44069..aa9d045 100644
+index cd44069..434b80e 100644
 --- a/routes/apiRouter.js
 +++ b/routes/apiRouter.js
-@@ -731,6 +731,34 @@ router.get("/mining/hashrate", asyncHandler(async (req, res, next) => {
+@@ -71,6 +71,110 @@ router.get("/version", function(req, res, next) {
+ 
+ /// BLOCKS
+ 
++// Block Zero: one-call network overview for the homepage dashboard (cached 30 s)
++const BLOZ_MAX_SUPPLY = 21000000;
++const BLOZ_KNOWN_MINERS = {
++	"bz1qxp5dek9uq4hzemeg9cv0f8hfm3hl35kxunfkma": {name: "pool.bloz.org", link: "https://pool.bloz.org"}
++};
++let blozOverviewCache = null;
++
++async function buildBlozOverview() {
++	const [chain, netInfo, mempool, hashrate] = await Promise.all([
++		coreApi.getBlockchainInfo(),
++		coreApi.getNetworkInfo(),
++		coreApi.getMempoolInfo(),
++		coreApi.getNetworkHashrateRecent(144)
++	]);
++
++	const tip = chain.blocks;
++	const windowSize = Math.min(144, tip);
++	const heights = [];
++	for (let h = tip; h > tip - windowSize; h--) {
++		heights.push(h);
++	}
++
++	const blocks = await coreApi.getBlocksByHeight(heights);
++
++	const now = Math.floor(Date.now() / 1000);
++	const oldest = await coreApi.getBlockHeaderByHeight(tip - windowSize);
++	const avgBlockTime = windowSize > 0 ? (blocks[0].time - oldest.time) / windowSize : null;
++
++	const minerCounts = {};
++	let blocks24h = 0;
++	blocks.forEach(block => {
++		if (block.time >= now - 86400) {
++			blocks24h++;
++		}
++
++		// identified pools carry a name (mining-pools-configs/BLOZ), others only the payout address
++		let key = "unknown";
++		if (block.miner && block.miner.name) {
++			key = (block.miner.type == "address-only" ? "addr:" : "pool:") + block.miner.name;
++		}
++
++		if (!minerCounts[key]) {
++			minerCounts[key] = {count: 0, miner: block.miner};
++		}
++		minerCounts[key].count++;
++	});
++
++	const miners = Object.keys(minerCounts).map(key => {
++		const item = minerCounts[key];
++		const isAddress = key.startsWith("addr:");
++		const address = isAddress ? item.miner.name : null;
++		const known = address ? BLOZ_KNOWN_MINERS[address] : null;
++
++		return {
++			address: address,
++			name: isAddress ? (known ? known.name : null) : (item.miner ? item.miner.name : "Unknown"),
++			link: isAddress ? (known ? known.link : null) : (item.miner ? (item.miner.link || null) : null),
++			blocks: item.count,
++			share: item.count / blocks.length
++		};
++	}).sort((a, b) => b.blocks - a.blocks);
++
++	const supply = global.utxoSetSummary ? parseFloat(global.utxoSetSummary.total_amount) : null;
++
++	return {
++		height: tip,
++		bestBlockHash: chain.bestblockhash,
++		tipTime: blocks[0].time,
++		avgBlockTimeSeconds: avgBlockTime,
++		targetBlockTimeSeconds: 600,
++		blocksLast24h: blocks24h,
++		hashrate: hashrate,
++		hashrateWindowBlocks: 144,
++		difficulty: chain.difficulty,
++		supply: supply,
++		supplyHeight: global.utxoSetSummary ? global.utxoSetSummary.height : null,
++		maxSupply: BLOZ_MAX_SUPPLY,
++		mempoolTxCount: mempool.size,
++		mempoolBytes: mempool.bytes,
++		peers: netInfo.connections,
++		nextHalvingHeight: (Math.floor(tip / 210000) + 1) * 210000,
++		miners: miners,
++		minersWindowBlocks: blocks.length,
++		updated: now
++	};
++}
++
++router.get("/bz/overview", asyncHandler(async (req, res, next) => {
++	try {
++		if (!blozOverviewCache || (Date.now() - blozOverviewCache.at) > 30000) {
++			blozOverviewCache = {at: Date.now(), data: await buildBlozOverview()};
++		}
++
++		res.json(blozOverviewCache.data);
++
++	} catch (e) {
++		utils.logError("bz-overview-01", e);
++
++		res.status(500).json({success: false});
++	}
++
++	next();
++}));
++
+ router.get("/blocks/tip", asyncHandler(async (req, res, next) => {
+ 	try {
+ 		const getblockchaininfo = await coreApi.getBlockchainInfo();
+@@ -731,6 +835,34 @@ router.get("/mining/hashrate", asyncHandler(async (req, res, next) => {
  	}
  }));
  
@@ -7522,6 +7980,111 @@ index cd44069..aa9d045 100644
  router.get("/mining/diff-adj-estimate", asyncHandler(async (req, res, next) => {
  	const { perfId, perfResults } = utils.perfLogNewItem({action:"api.diff-adj-estimate"});
  	res.locals.perfId = perfId;
+@@ -796,8 +928,8 @@ router.get("/mining/next-block", asyncHandler(async (req, res, next) => {
+ 		//result.feeRateGroups = nextBlockEstimate.feeRateGroups;
+ 		result.txCount = nextBlockEstimate.blockTemplate.transactions.length;
+ 
+-		result.minFeeRate = nextBlockEstimate.minFeeRate;
+-		result.maxFeeRate = nextBlockEstimate.maxFeeRate;
++		result.minFeeRate = result.txCount > 0 ? nextBlockEstimate.minFeeRate : null;
++		result.maxFeeRate = result.txCount > 0 ? nextBlockEstimate.maxFeeRate : null;
+ 		result.minFeeTxid = nextBlockEstimate.minFeeTxid;
+ 		result.maxFeeTxid = nextBlockEstimate.maxFeeTxid;
+ 
+diff --git a/routes/baseRouter.js b/routes/baseRouter.js
+index fde2c60..d255515 100644
+--- a/routes/baseRouter.js
++++ b/routes/baseRouter.js
+@@ -32,6 +32,11 @@ const forceCsrf = csrfApi({ ignoreMethods: [] });
+ 
+ let noTxIndexMsg = "\n\nYour node does not have **txindex** enabled. Without it, you can only lookup wallet, mempool, and recently confirmed transactions by their **txid**. Searching for non-wallet transactions that were confirmed more than "+config.noTxIndexSearchDepth+" blocks ago is only possible if the confirmed block height is available.";
+ 
++// Block Zero: Bitcoin-only curiosities (quotes, holidays, whitepaper) do not apply to this chain
++router.get(["/fun", "/quotes", "/holidays", "/quote/:quoteIndex", "/bitcoin-whitepaper", "/bitcoin.pdf", "/changelog"], function(req, res, next) {
++	res.redirect(301, config.baseUrl || "/");
++});
++
+ router.get("/", asyncHandler(async (req, res, next) => {
+ 	try {
+ 		if (req.session.host == null || req.session.host.trim() == "") {
+@@ -1113,7 +1118,7 @@ router.get("/block-height/:blockHeight", asyncHandler(async (req, res, next) =>
+ 		next();
+ 
+ 	} catch (err) {
+-		res.locals.userMessageMarkdown = `Failed loading block: height=**${req.params.blockHeight}**`;
++		res.locals.userMessageMarkdown = `Block not found: height **${req.params.blockHeight}** does not exist (yet).`;
+ 
+ 		res.locals.pageErrors.push(utils.logError("389wer07eghdd", err));
+ 
+@@ -1473,7 +1478,7 @@ router.get("/tx/:transactionId", asyncHandler(async (req, res, next) => {
+ 			// No need for error userMessage.
+ 
+ 		} else {
+-			res.locals.userMessageMarkdown = `Failed to load transaction: txid=**${txid}**`;
++			res.locals.userMessageMarkdown = `Transaction not found: **${utils.asHash(req.params.transactionId)}**`;
+ 		}
+ 
+ 		
+@@ -1805,7 +1810,7 @@ router.get("/next-halving", asyncHandler(async (req, res, next) => {
+ 
+ router.get("/rpc-terminal", function(req, res, next) {
+ 	if (!config.demoSite && !req.authenticated) {
+-		res.send("RPC Terminal / Browser require authentication. Set an authentication password via the 'BTCEXP_BASIC_AUTH_PASSWORD' environment variable (see .env-sample file for more info).");
++		res.status(403); res.render("error", {message: "", error: {status: 403}});
+ 		
+ 		next();
+ 
+@@ -1879,7 +1884,7 @@ router.post("/rpc-terminal", asyncHandler(async (req, res, next) => {
+ 
+ router.get("/rpc-browser", asyncHandler(async (req, res, next) => {
+ 	if (!config.demoSite && !req.authenticated) {
+-		res.send("RPC Terminal / Browser require authentication. Set an authentication password via the 'BTCEXP_BASIC_AUTH_PASSWORD' environment variable (see .env-sample file for more info).");
++		res.status(403); res.render("error", {message: "", error: {status: 403}});
+ 
+ 		next();
+ 
+diff --git a/views/api-docs.pug b/views/api-docs.pug
+index cdffd43..ae32196 100644
+--- a/views/api-docs.pug
++++ b/views/api-docs.pug
+@@ -19,9 +19,9 @@ block content
+ 	+dismissableInfoAlert("apiDocsNoteDismissed", "About the API...")
+ 		h6.mb-2 About the API
+ 
+-		p The API documented below is made available by BitcoinExplorer. All actions return JSON content. The actions are organized by category. From this documentation you can directly click on an action's link to see the output format in your browser.
++		p The public API of the Block Zero Explorer (base URL https://explorer.bloz.org/api). All actions return JSON content. The actions are organized by category. From this documentation you can directly click on an action's link to see the output format in your browser.
+ 
+-		| Note that the output from any given action may vary, depending on the capabilities of your node. BitcoinExplorer does its best to maximize data returned, while also gracefully falling back when data is unavailable (e.g. when older node software simply doesn't have a particular piece of data).
++		| Note that the output from any given action may vary, depending on the capabilities of your node. The explorer does its best to maximize data returned, while also gracefully falling back when data is unavailable (e.g. when older node software simply doesn't have a particular piece of data).
+ 
+ 
+ 	each cat, catIndex in categories
+diff --git a/views/block-analysis.pug b/views/block-analysis.pug
+index ded3c69..b584aaf 100644
+--- a/views/block-analysis.pug
++++ b/views/block-analysis.pug
+@@ -93,7 +93,7 @@ block content
+ 									th.text-card-highlight.text-uppercase.fw-light Transaction
+ 									th.text-end.text-card-highlight.fw-light
+ 										span.text-uppercase BTC Days Destroyed
+-										small.border-bottom.ms-2(title="Bitcoin Days", data-bs-toggle="tooltip") (bd)
++										small.border-bottom.ms-2(title="Coin Days", data-bs-toggle="tooltip") (bd)
+ 
+ 							tbody(id="tbody-top-daysdestroyed-tx")
+ 								tr.row-prototype(style="display: none;")
+diff --git a/views/block-stats.pug b/views/block-stats.pug
+index 47f7483..c014a30 100644
+--- a/views/block-stats.pug
++++ b/views/block-stats.pug
+@@ -17,7 +17,7 @@ block content
+ 	else
+ 
+ 		+dismissableInfoAlert("blockStatsPageNoteDismissed", "About Block Stats...")
+-			| !{markdown("The **Block Stats** tool queries a range of blocks from Bitcoin Core and summarizes the data via graphs. These graphs sometimes expose interesting trends and sometimes show boring, steady-state operation of the network.")}
++			| !{markdown("The **Block Stats** tool queries a range of blocks from the Block Zero node and summarizes the data via graphs. These graphs sometimes expose interesting trends and sometimes show boring, steady-state operation of the network.")}
+ 			| Use the <b>Filters</b> section below to select the range of blocks to analyze and select the subset of graphs displayed.
+ 
+ 				
 diff --git a/views/difficulty-history.pug b/views/difficulty-history.pug
 index e2714e9..b79e60d 100644
 --- a/views/difficulty-history.pug
@@ -7544,6 +8107,82 @@ index e2714e9..b79e60d 100644
  				//var startBlock = 2016 * i;
  
  				row.find(".data-epoch").text(item.epoch);
+diff --git a/views/error.pug b/views/error.pug
+index dfa4fed..04491e8 100644
+--- a/views/error.pug
++++ b/views/error.pug
+@@ -1,42 +1,36 @@
+ extends layout
+ 
+ block content
+-	if (errorType)
+-		if (errorType == "noRpcConnection")
+-			+pageTitle("No RPC Connection")
+-
+-		else
+-			+pageTitle(errorType)
+-
+-	else
+-		+pageTitle("Error")
+-
++	//- Block Zero: public visitors get a friendly page; technical details stay in the server log
++	- var errStatus = (error && error.status) ? error.status : 500;
+ 
+ 	if (errorType == "noRpcConnection")
+-		+warningAlert
+-			.mb-2 This explorer currently is failing to connect to your Bitcoin Core node.
+-			.mb-2 Check your connection details (host & port for Bitcoin Core), as well as your authentication details (username, password, etc).
+-			.mb-0 All of these parameters need to be specified in a ".env" file or via commandline parameters. See the <a href="https://github.com/janoside/btc-rpc-explorer">project homepage</a> to review how to configure this explorer.
++		+pageTitle("Node unavailable")
++		.bz-empty
++			i.bi-plug
++			div.fw-semibold The explorer cannot reach its Block Zero node right now.
++			div.text-muted Please try again in a minute.
++
++	else if (errStatus == 403)
++		+pageTitle("Private tool")
++		.bz-empty
++			i.bi-shield-lock
++			div.fw-semibold The RPC browser and terminal are disabled on this public explorer.
++			div.text-muted Use the public API or run your own Block Zero node for direct RPC access.
++			a.btn.btn-primary.mt-3(href="./api/docs") Open the API docs
++
++	else if (errStatus == 404)
++		+pageTitle("Not found")
++		.bz-empty
++			i.bi-signpost-split
++			div.fw-semibold This page or item does not exist.
++			div.text-muted Check the block height, hash, transaction id or address and search again.
++			a.btn.btn-primary.mt-3(href="./") Back to the dashboard
+ 
+ 	else
+-		+contentSection("Message")
+-			if (message)
+-				pre.text-tiny(style="white-space: pre;") #{message}
+-			else if (error.message)
+-				| #{error.message}
+-			else
+-				span.text-muted (unavailable)
+-
+-		if (error.status)
+-			+contentSection("Status")
+-				| #{error.status}
+-
+-		+contentSection("Stack")
+-			if (error.stack)
+-				pre.text-tiny(style="white-space: pre;") #{error.stack}
+-
+-			else
+-				span.text-muted (unavailable)
+-
+-		+contentSection("Error Object")
+-			pre #{JSON.stringify(error, null, 4)}
++		+pageTitle("Something went wrong")
++		.bz-empty
++			i.bi-exclamation-octagon
++			div.fw-semibold This page could not be loaded.
++			div.text-muted The error was logged. Please try again or go back to the dashboard.
++			a.btn.btn-primary.mt-3(href="./") Back to the dashboard
 diff --git a/views/includes/blocks-list.pug b/views/includes/blocks-list.pug
 index 66dbe63..98d5d13 100644
 --- a/views/includes/blocks-list.pug
@@ -7618,34 +8257,422 @@ index 4e57cc7..8c67591 100644
  					if (parts.lessSignificantDigits)
  						span.text-small.text-muted.ms-1 #{parts.lessSignificantDigits}
  
+diff --git a/views/includes/tools-card.pug b/views/includes/tools-card.pug
+index d48a62b..74a946f 100644
+--- a/views/includes/tools-card.pug
++++ b/views/includes/tools-card.pug
+@@ -120,7 +120,7 @@ mixin toolSections(sectionsData)
+ 		each indexList in sectionsData
+ 			.col
+ 				ul.list-unstyled.mb-3
+-					each sectionIndex in indexList
++					each sectionIndex in indexList.filter(i => config.site.toolSections[i])
+ 						- var section = config.site.toolSections[sectionIndex];
+ 
+ 						.mb-5
 diff --git a/views/index.pug b/views/index.pug
-index 6aa3ef9..7ce1aa1 100644
+index 6aa3ef9..cd554a0 100644
 --- a/views/index.pug
 +++ b/views/index.pug
-@@ -1,7 +1,7 @@
+@@ -1,170 +1,247 @@
  extends layout
  
  block headContent
 -	title Bitcoin Explorer
-+	title Block Zero Explorer
- 	
- block content
+-	
+-block content
+-
+-
+-	- var tzDiff = -parseFloat(browserTzOffset);
+-	if (userTzOffset != "unset")
+-		- tzDiff = parseFloat(userTzOffset);
++	title Block Zero Explorer · BLOZ mainnet
  
-@@ -46,12 +46,12 @@ block content
- 	else
+-	- var tzMoment = moment.utc(new Date()).add(tzDiff, "hours");
+-	- var tzDay = tzMoment.format("MM-DD");
+-
+-	if (global.btcHolidays.byDay[tzDay])
+-		
+-		- var day = tzDay;
+-		- var dom = parseInt(day.substring(3));
+-		- var months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+-		- var currentMonth = parseInt(day.substring(0, 2)) - 1;
+-
+-		.mb-2
+-			+contentSection
+-				h5
+-					i.bi-star-fill.text-warning
+-					span.ms-2.fw-light.text-muted Today is...
+-				each item in global.btcHolidays.byDay[tzDay]
+-					h6.fs-5.text-uppercase.fw-light.text-card-highlight.mt-3 #{item.name}!
+-						span.ms-2 (#{months[currentMonth]} #{dom})
+-				
+-					.mb-0 !{item.desc}
++block content
  
- 		+dismissableAlert("homepageWelcomeBannerDismissed")
+ 	if (getblockchaininfo == null)
+ 		div.alert.alert-danger
+-			h5.mb-3 Unable to get basic blockchain data
+-			ul
+-				li
+-					p
+-						b If you just started your node, it may still be initializing.
+-						div At startup, bitcoind verifies its block index before making itself available to serve data. The amount of time the verification process takes depends largely on the speed of the machine bitcoind is running on. If you're running bitcoind on low powered, inexpensive hardware, don't be surprised if this process takes a long time.
+-				li
+-					p
+-						b If you believe your bitcoind node is already initialized...
+-						div Check your RPC connection info and/or check this application's error log for possible hints about the cause of this issue.
+-	else
+-
+-		+dismissableAlert("homepageWelcomeBannerDismissed")
 -			h5 Bitcoin Explorer
-+			h5 Block Zero Explorer
- 				span.fw-light :
- 					span.fst-italic.ms-1 The free, open-source, easy-to-setup, easy-to-use, self-hosted explorer
- 			
- 
+-				span.fw-light :
+-					span.fst-italic.ms-1 The free, open-source, easy-to-setup, easy-to-use, self-hosted explorer
+-			
+-
 -			span.fw-light Protect your privacy while enjoying the conveniences of public explorers. Made for Bitcoiners by Bitcoiners. Enjoy!
-+			span.fw-light Protect your privacy while enjoying the conveniences of public explorers. A second chance at Genesis. CPU-mineable. Fair launch.
+-
+-			hr
+-
+-			.mt-2
+-				if (global.sourcecodeProjectMetadata)
+-					a.btn.btn-sm.btn-primary.mb-2.mb-md-1.me-3(href="https://github.com/janoside/btc-rpc-explorer", title="View source code", data-bs-toggle="tooltip", data-bs-placement="bottom")
+-						i.bi-git.fs-6.text-white.me-2
+-						| View Source
+-
+-				a.btn.btn-sm.btn-primary.mb-2.mb-md-1.me-3(href="https://donate.bitcoinexplorer.org", target="_blank", title="Support this project with a donation", data-bs-toggle="tooltip", data-bs-placement="bottom")
+-					i.bi-heart-fill.fs-6.text-danger.me-2
+-					| Donate
+-					
+-				a.btn.btn-sm.btn-primary.mb-2.mb-md-1.me-3(href="https://twitter.com/BitcoinExplorer", target="_blank", title="Follow @BitcoinExplorer on Twitter", data-bs-toggle="tooltip", data-bs-placement="bottom")
+-					i.bi-twitter.fs-6.text-twitter.me-2
+-					| @BitcoinExplorer
+-
+-		
+-		if (global.activeBlockchain == "main")
+-			if (getblockchaininfo.softforks && getblockchaininfo.softforks.taproot && getblockchaininfo.softforks.taproot.bip9)
+-				- var minTaprootHeight = getblockchaininfo.softforks.taproot.bip9.min_activation_height;
+-				- var blocksLeft = minTaprootHeight - getblockchaininfo.blocks;
+-				//- var blocksLeft = -145;
+-
+-				if (blocksLeft > 0)
+-					+blockCountdown("Taproot Activation", blocksLeft)
+-						.mb-2 The softfork known as Taproot will activate on Bitcoin's mainnet at block height 709,632. After activation, any Bitcoin user will be able to use a new address type that enables new features and functionality. The Taproot upgrade has been ~4 years in the making!
+-						| Read more about Taproot's history from Pieter Wuille (one of its architects) <a href="https://twitter.com/pwuille/status/1403725170993336322">here</a>.
+-
+-				else if (blocksLeft <= 0 && blocksLeft > -144)
+-					.alert.alert-success
+-						h5 Taproot: Activation Height Reached 🎉
+-						| Taproot has activated on Bitcoin's mainnet as of block height <a href="./block-height/709632">709,632</a>!
+-				
+-
+-		if (getblockchaininfo.initialblockdownload && !["regtest", "signet"].includes(global.activeBlockchain))
+-			div.alert.alert-warning.shadow-sm.border.mb-3
+-				div.fw-bold.mb-1 Initial Block Download (IBD) - In Progress...
+-
+-				div.mb-1 Your node is currently downloading and verifying blockchain data. Until the process is finished, some features of this tool will be unusable and/or unreliable.
+-
+-				span.fw-bold Progress: 
+-				span #{new Decimal(getblockchaininfo.verificationprogress).times(100).toDP(3)}%
+-
+-
+-		
+-		include includes/index-network-summary.pug
+-		
+-		
+-		
+-		
+-						
+-
+-
+-		if (latestBlocks)
+-			.d-flex.justify-content-between
+-				div
+-					+sectionTitle("Latest Blocks")
++			h5.mb-2 The Block Zero node is not answering right now
++			div Please try again in a minute. If the node just restarted it may still be verifying its block index.
  
- 			hr
++	else
++		if (getblockchaininfo.initialblockdownload)
++			div.alert.alert-warning.mb-3
++				div.fw-bold.mb-1 The node is still syncing
++				span Progress: #{new Decimal(getblockchaininfo.verificationprogress).times(100).toDP(3)}%
++
++		//- Block Zero dashboard (Dec 2026): figures come from /api/bz/overview and refresh every 20 s
++		section.bz-hero
++			.bz-hero-head
+ 				div
+-					a.small.ms-2(href="./blocks") Browse blocks &raquo;
++					.bz-eyebrow Block Zero mainnet · RandomX proof-of-work
++					h1.bz-hero-title Block Zero Explorer
++					p.bz-hero-sub Blocks, transactions and addresses of the BLOZ chain, live from our own node.
++				a.bz-live(href=`./block-height/${getblockchaininfo.blocks}`, id="bz-live")
++					span.bz-dot
++					span
++						| Block
++						strong#bz-live-height.ms-1 #{getblockchaininfo.blocks.toLocaleString()}
++					span.bz-live-age#bz-live-age
++
++			form.bz-hero-search(method="post", action="./search")
++				input(type="hidden", name="_csrf", value=csrfToken)
++				i.bi-search
++				input(type="text", name="query", placeholder="Search block height, block hash, transaction id or bz1 address", aria-label="Search the Block Zero chain", autocapitalize="off", autocomplete="off", autocorrect="off", spellcheck="false")
++				button(type="submit") Search
++
++			.bz-stats#bz-stats
++				a.bz-stat(href="./blocks")
++					i.bi-box-seam
++					.bz-stat-label Block height
++					.bz-stat-value(data-bz="height") #{getblockchaininfo.blocks.toLocaleString()}
++					.bz-stat-sub(data-bz="tipAge") &nbsp;
++				a.bz-stat(href="./difficulty-history")
++					i.bi-stopwatch
++					.bz-stat-label Avg. block time
++					.bz-stat-value(data-bz="avgBlockTime") …
++					.bz-stat-sub last 144 blocks · target 10:00
++				a.bz-stat(href="./mining-summary")
++					i.bi-lightning-charge
++					.bz-stat-label Hashrate
++					.bz-stat-value(data-bz="hashrate") …
++					.bz-stat-sub(data-bz="blocks24h") &nbsp;
++				a.bz-stat(href="./difficulty-history")
++					i.bi-speedometer
++					.bz-stat-label Difficulty
++					.bz-stat-value(data-bz="difficulty") #{new Decimal(getblockchaininfo.difficulty).toDP(4)}
++					.bz-stat-sub adjusts every 72 blocks (~12 h)
++				a.bz-stat.bz-stat-wide(href="./utxo-set")
++					i.bi-coin
++					.bz-stat-label Coins in circulation
++					.bz-stat-value(data-bz="supply") …
++					.bz-progress
++						span(data-bz="supplyBar", style="width: 0%")
++					.bz-stat-sub(data-bz="supplySub") of 21,000,000 BLOZ max supply
++				a.bz-stat(href="./mempool-summary")
++					i.bi-hourglass-split
++					.bz-stat-label Mempool
++					.bz-stat-value(data-bz="mempool") …
++					.bz-stat-sub(data-bz="mempoolSub") unconfirmed transactions
++				a.bz-stat(href="./peers")
++					i.bi-diagram-3
++					.bz-stat-label Peers
++					.bz-stat-value(data-bz="peers") …
++					.bz-stat-sub connected to this node
++				a.bz-stat(href="./next-halving")
++					i.bi-square-half
++					.bz-stat-label Next halving
++					.bz-stat-value(data-bz="halving") …
++					.bz-stat-sub(data-bz="halvingSub") &nbsp;
++
++		.row.g-3.mb-section
++			.col-lg-5
++				section.bz-panel.h-100
++					.bz-panel-head
++						h2 Who finds the blocks
++						span.bz-muted last 144 blocks
++					.bz-minerbar#bz-minerbar
++					ul.bz-miners#bz-miners
++						li.bz-muted Loading…
++					a.bz-panel-link(href="./mining-summary") Full mining summary
++						i.bi-arrow-right.ms-1
++			.col-lg-7
++				section.bz-panel.h-100
++					.bz-panel-head
++						h2 Explore
++					.bz-quick
++						a(href="./blocks")
++							i.bi-boxes
++							span Blocks
++						a(href="./mempool-summary")
++							i.bi-hourglass-split
++							span Mempool
++						a(href="./next-block")
++							i.bi-minecart-loaded
++							span Next block
++						a(href="./mining-summary")
++							i.bi-cpu
++							span Miners
++						a(href="./difficulty-history")
++							i.bi-clock-history
++							span Difficulty
++						a(href="./tx-stats")
++							i.bi-graph-up
++							span Tx charts
++						a(href="./block-stats")
++							i.bi-stack
++							span Block stats
++						a(href="./utxo-set")
++							i.bi-list-columns
++							span UTXO set
++						a(href="./peers")
++							i.bi-diagram-3
++							span Peers
++						a(href="./node-details")
++							i.bi-hdd-network
++							span Node
++						a(href="./api/docs")
++							i.bi-braces
++							span API
++						a(href="./tools")
++							i.bi-grid-3x3-gap
++							span All tools
  
+-			+contentSection
+-				- var blocks = latestBlocks;
+-				- var blockOffset = 0;
++		if (latestBlocks)
++			#bz-latest-blocks
++				.d-flex.justify-content-between.align-items-end
++					div
++						+sectionTitle("Latest Blocks")
++					div
++						a.small.ms-2(href="./blocks") Browse all blocks
++							i.bi-arrow-right.ms-1
+ 
+-				include includes/blocks-list.pug
+-							
++				+contentSection
++					- var blocks = latestBlocks;
++					- var blockOffset = 0;
+ 
+-		+contentSection("Tools")
+-			include includes/tools-card.pug
+-				
++					include includes/blocks-list.pug
+ 
+ block endOfBody
+ 	script.
+-		var audio = new Audio('./audio/609335__kenneth_cooney__levelup.wav');
+-		var tipInfo = null;
+-
+-		function refreshHalvingCountdownUI() {
+-			$.get("./snippet/index-halving-countdown", function(data) {
+-				$("#index-halving-countdown").html(data);
+-				enableTooltipsAndPopovers();
+-			});
+-		}
+-
+-		function checkHalvingCountdown() {
+-			$.get("./api/blocks/tip", function(data) {
+-				if (data.height > tipInfo.height) {
+-					tipInfo = data;
+-
+-					audio.play();
+-
+-					refreshHalvingCountdownUI();
++		(function() {
++			var lastHeight = null;
++
++			function fmtInt(n) { return Number(n).toLocaleString("en-US"); }
++			function fmtDur(sec) {
++				sec = Math.max(0, Math.round(sec));
++				var m = Math.floor(sec / 60), s = sec % 60;
++				if (m >= 60) { return Math.floor(m / 60) + "h " + (m % 60) + "m"; }
++				return m + ":" + (s < 10 ? "0" : "") + s;
++			}
++			function fmtAgo(sec) {
++				sec = Math.max(0, Math.round(sec));
++				if (sec < 60) { return sec + " s ago"; }
++				if (sec < 3600) { return Math.floor(sec / 60) + " min ago"; }
++				return Math.floor(sec / 3600) + " h " + Math.floor((sec % 3600) / 60) + " min ago";
++			}
++			function fmtHash(h) {
++				var u = ["H/s", "KH/s", "MH/s", "GH/s", "TH/s"], i = 0;
++				while (h >= 1000 && i < u.length - 1) { h /= 1000; i++; }
++				return h.toFixed(h >= 100 ? 0 : (h >= 10 ? 1 : 2)) + " " + u[i];
++			}
++			function set(key, html) {
++				document.querySelectorAll('[data-bz="' + key + '"]').forEach(function(el) { el.innerHTML = html; });
++			}
++			function shortAddr(a) { return a.length > 20 ? a.slice(0, 10) + "…" + a.slice(-6) : a; }
++			var colors = ["#3FA9FF", "#2EE6A8", "#6FE7FF", "#F7931A", "#B98CFF", "#FF6B8B", "#79849a"];
++
++			function render(d) {
++				var now = Date.now() / 1000;
++				set("height", fmtInt(d.height));
++				set("tipAge", "last block " + fmtAgo(now - d.tipTime));
++				document.getElementById("bz-live-height").textContent = fmtInt(d.height);
++				document.getElementById("bz-live-age").textContent = fmtAgo(now - d.tipTime);
++				document.getElementById("bz-live").setAttribute("href", "./block-height/" + d.height);
++				set("avgBlockTime", d.avgBlockTimeSeconds ? fmtDur(d.avgBlockTimeSeconds) + "<small> min</small>" : "–");
++				set("hashrate", fmtHash(d.hashrate));
++				set("blocks24h", fmtInt(d.blocksLast24h) + " blocks in the last 24 h");
++				set("difficulty", Number(d.difficulty).toFixed(4));
++				if (d.supply != null) {
++					var pct = d.supply / d.maxSupply * 100;
++					set("supply", fmtInt(Math.round(d.supply)) + "<small> BLOZ</small>");
++					set("supplySub", pct.toFixed(2) + "% of the 21,000,000 BLOZ max supply");
++					document.querySelector('[data-bz="supplyBar"]').style.width = Math.max(0.5, pct) + "%";
+ 				}
++				set("mempool", fmtInt(d.mempoolTxCount) + "<small> tx</small>");
++				set("mempoolSub", d.mempoolTxCount == 0 ? "empty – next block has room" : (d.mempoolBytes / 1000).toFixed(1) + " kB waiting");
++				set("peers", fmtInt(d.peers));
++				var left = d.nextHalvingHeight - d.height;
++				set("halving", fmtInt(left) + "<small> blocks</small>");
++				set("halvingSub", "at height " + fmtInt(d.nextHalvingHeight) + " · ~" + Math.round(left * 600 / 86400) + " days");
++
++				var bar = document.getElementById("bz-minerbar");
++				var list = document.getElementById("bz-miners");
++				var top = d.miners.slice(0, 6);
++				var rest = d.miners.slice(6).reduce(function(s, m) { return s + m.blocks; }, 0);
++				if (rest > 0) { top.push({name: "Others", blocks: rest, share: rest / d.minersWindowBlocks, other: true}); }
++				bar.innerHTML = top.map(function(m, i) {
++					return '<span style="width:' + (m.share * 100).toFixed(2) + '%;background:' + colors[i % colors.length] + '"></span>';
++				}).join("");
++				list.innerHTML = top.map(function(m, i) {
++					var label = m.name ? m.name : shortAddr(m.address || "unknown");
++					var href = m.address ? ("./address/" + m.address) : (m.link || "./mining-summary");
++					var tag = m.other ? "" : (m.name ? '<span class="bz-tag">pool</span>' : '<span class="bz-tag bz-tag-solo">address</span>');
++					return '<li><span class="bz-swatch" style="background:' + colors[i % colors.length] + '"></span>' +
++						(m.other ? '<span class="bz-miner-name">' + label + '</span>' : '<a class="bz-miner-name" href="' + href + '">' + label + '</a>') + tag +
++						'<span class="bz-miner-num">' + m.blocks + ' <small>(' + (m.share * 100).toFixed(1) + '%)</small></span></li>';
++				}).join("");
++
++				if (lastHeight !== null && d.height > lastHeight) {
++					refreshBlocks();
++				}
++				lastHeight = d.height;
++			}
+ 
+-				console.log(tipInfo);
+-			});
+-		}
+-
+-		$(document).ready(function() {
+-			$.get("./snippet/next-block", function(data) {
+-				$("#index-next-block").html(data);
+-				enableTooltipsAndPopovers();
+-			});
+-
+-			$.get("./api/blocks/tip", function(data) {
+-				tipInfo = data;
+-			});
+-
+-			if ($("#index-halving-countdown-wrapper").length) {
+-				refreshHalvingCountdownUI();
++			function refreshBlocks() {
++				fetch("./", {credentials: "same-origin"}).then(function(r) { return r.text(); }).then(function(html) {
++					var doc = new DOMParser().parseFromString(html, "text/html");
++					var fresh = doc.getElementById("bz-latest-blocks");
++					var cur = document.getElementById("bz-latest-blocks");
++					if (fresh && cur) {
++						cur.innerHTML = fresh.innerHTML;
++						cur.classList.add("bz-flash");
++						setTimeout(function() { cur.classList.remove("bz-flash"); }, 1600);
++						if (window.enableTooltipsAndPopovers) { enableTooltipsAndPopovers(); }
++					}
++				}).catch(function() {});
++			}
+ 
+-				setInterval(checkHalvingCountdown, 3000);
++			function load() {
++				fetch("./api/bz/overview").then(function(r) { return r.json(); }).then(render).catch(function() {});
+ 			}
+-		});
+-		
++
++			load();
++			setInterval(load, 20000);
++		})();
 diff --git a/views/layout-iframe.pug b/views/layout-iframe.pug
 index 2b17d8f..0eaafc3 100644
 --- a/views/layout-iframe.pug
@@ -7671,10 +8698,10 @@ index 2b17d8f..0eaafc3 100644
  		meta(name="msapplication-config", content="./img/network-mainnet/browserconfig.xml")
  		meta(name="theme-color" content="#022e70")
 diff --git a/views/layout.pug b/views/layout.pug
-index 5743588..8b30b53 100644
+index 5743588..59ff7b9 100644
 --- a/views/layout.pug
 +++ b/views/layout.pug
-@@ -9,26 +9,34 @@ html(lang="en")
+@@ -9,218 +9,112 @@ html(lang="en")
  		meta(name="csrf-token", content=csrfToken)
  		meta(name="viewport", content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0, shrink-to-fit=no")
  
@@ -7683,38 +8710,43 @@ index 5743588..8b30b53 100644
 +		link(rel="preconnect", href="https://fonts.gstatic.com", crossorigin)
 +		link(rel="stylesheet", href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap")
 +
-+		meta(name="description" content="Open-source explorer for Block Zero mainnet, powered by your own node.")
++		meta(name="description" content="Block Zero (BLOZ) mainnet explorer: blocks, transactions, addresses, mempool, mining and network stats.")
  		
  		if (!homepage)
  			link(rel="stylesheet", href=assetUrl(`./style/highlight.min.css`), integrity=assetIntegrity("highlight.min.css"), crossorigin="anonymous")
  
  
++		- userSettings.uiTheme = "dark";
  		+themeCss
 +		style.
 +			nav.bz-suite{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;padding:10px 24px;background:#05070a;border-bottom:1px solid rgba(111,231,255,.16);font-family:sans-serif}nav.bz-suite a{color:#bfc7d5;text-decoration:none}nav.bz-suite .bz-suite-brand img{height:40px;width:auto;vertical-align:middle}nav.bz-suite .bz-suite-links{display:flex;flex-wrap:wrap;gap:6px 18px}nav.bz-suite a.active{color:#2ee6a8}nav.bz-suite .bz-suite-live{display:none}
-+		link(rel="stylesheet", href="./style/bloz-theme.css")
-+		link(rel="stylesheet", href="https://bloz.org/assets/bloz-header.css?v=27")
++		link(rel="stylesheet", href="./style/bloz-theme.css?v=3")
++		link(rel="stylesheet", href="https://bloz.org/assets/bloz-header.css?v=30")
  		
  
- 		link(id="canonical" rel="canonical" href="https://bitcoinexplorer.org")
+-		link(id="canonical" rel="canonical" href="https://bitcoinexplorer.org")
++		link(id="canonical" rel="canonical" href="https://explorer.bloz.org")
  
 -		meta(property="og:title" content=(metaTitle != undefined ? metaTitle : "BitcoinExplorer.org - Open-Source Bitcoin Explorer"))
 -		meta(property="og:description" content=(metaDesc != undefined ? metaDesc : "Open-source, easy-to-use, educational Bitcoin explorer whose only dependency is your Bitcoin Core node."))
+-		meta(property="og:image" content="https://bitcoinexplorer.org/img/preview.png")
 +		meta(property="og:title" content=(metaTitle != undefined ? metaTitle : "Block Zero Explorer"))
-+		meta(property="og:description" content=(metaDesc != undefined ? metaDesc : "Open-source explorer for Block Zero mainnet, powered by your own node."))
- 		meta(property="og:image" content="https://bitcoinexplorer.org/img/preview.png")
++		meta(property="og:description" content=(metaDesc != undefined ? metaDesc : "Block Zero (BLOZ) mainnet explorer: blocks, transactions, addresses, mempool, mining and network stats."))
++		meta(property="og:image" content="https://bloz.org/assets/og-banner.png")
  
  		meta(property="twitter:card" content="summary_large_image")
- 		meta(property="twitter:site" content="@BitcoinExplorer")
- 		meta(property="twitter:creator" content="@BitcoinExplorer")
+-		meta(property="twitter:site" content="@BitcoinExplorer")
+-		meta(property="twitter:creator" content="@BitcoinExplorer")
 -		meta(property="twitter:title" content=(metaTitle != undefined ? metaTitle : "BitcoinExplorer.org"))
 -		meta(property="twitter:description" content=(metaDesc != undefined ? metaDesc : "Open-source, easy-to-use, educational Bitcoin explorer whose only dependency is your Bitcoin Core node."))
+-		meta(property="twitter:image:src" content=(metaImgUrl != undefined ? metaImgUrl : "https://bitcoinexplorer.org/img/preview.png"))
+-		meta(property="twitter:domain" content="bitcoinexplorer.org")
 +		meta(property="twitter:title" content=(metaTitle != undefined ? metaTitle : "Block Zero Explorer"))
-+		meta(property="twitter:description" content=(metaDesc != undefined ? metaDesc : "Open-source explorer for Block Zero mainnet, powered by your own node."))
- 		meta(property="twitter:image:src" content=(metaImgUrl != undefined ? metaImgUrl : "https://bitcoinexplorer.org/img/preview.png"))
- 		meta(property="twitter:domain" content="bitcoinexplorer.org")
++		meta(property="twitter:description" content=(metaDesc != undefined ? metaDesc : "Block Zero (BLOZ) mainnet explorer: blocks, transactions, addresses, mempool, mining and network stats."))
++		meta(property="twitter:image:src" content=(metaImgUrl != undefined ? metaImgUrl : "https://bloz.org/assets/og-banner.png"))
++		meta(property="twitter:domain" content="explorer.bloz.org")
  
-@@ -36,24 +44,38 @@ html(lang="en")
+ 		- var network = global.activeBlockchain || "main";
  		if (!network.endsWith("net") && network != "regtest")
  			- network = (network + "net"); // handles "main" -> "mainnet" and "test" -> "testnet"
  
@@ -7744,9 +8776,178 @@ index 5743588..8b30b53 100644
  
  		block headContent
 -			title Explorer
+-
+-	body.bg-header-footer
+-		nav.navbar.navbar-expand-md.navbar-dark.bg-header-footer
+-			.container
+-				a.navbar-brand(href="./")
+-					span
+-						if (coinConfig.logoUrlsByNetwork && coinConfig.logoUrlsByNetwork[activeBlockchain])
+-							img.header-image(src=assetUrl(coinConfig.logoUrlsByNetwork[activeBlockchain]), alt="logo")
+-						else
+-							img.header-image(src=assetUrl("./img/network-mainnet/logo.svg"), alt="logo")
+-
+-						if (coinConfig.siteTitlesByNetwork && coinConfig.siteTitlesByNetwork[activeBlockchain])
+-							span.fw-light #{coinConfig.siteTitlesByNetwork[activeBlockchain]}
+-						else
+-							span.fw-light Bitcoin Explorer
+-
+-				if (false && config.demoSite)
+-					- var networkNameMap = {"main": "Mainnet", "test": "Testnet", "signet": "Signet"};
+-					span.badge.bg-primary(title=`This is a public demo, but this tool is designed to be installed and run by all Bitcoiners...<br/><i>Don't Trust, Verify</i>!`, data-bs-toggle="tooltip", data-bs-html="true")
+-						span Public Demo
+-						
+-				button.navbar-toggler.navbar-toggler-end(type="button", data-bs-toggle="collapse", data-bs-target="#navbarNav", aria-label="collapse navigation")
+-					span.navbar-toggler-icon
+-					
+-				.collapse.navbar-collapse(id="navbarNav")
+-					if (rpcClient)
+-						ul.navbar-nav.me-auto
+-							if (false)
+-								li.nav-item
+-									a.nav-link(href="./about")
+-										span About
+-
+-							if (false && activeBlockchain != "main")
+-								- var chainName = activeBlockchain == "test" ? "testnet" : activeBlockchain
+-
+-								li.nav-item
+-									span.badge.bg-primary(style="margin-top: 0.75rem;", title=`Current node's chain: ${activeBlockchain}` data-bs-toggle="tooltip") #{chainName}
+-
+-							
+-							
+-						
+-						ul.navbar-nav
+-							if (config.demoSite && homepage)
+-								li.nav-item.dropdown.me-0.me-md-2.mt-2.mt-md-0.text-center.text-md-start
+-									a.nav-link.dropdown-toggle.bg-header-footer-highlight.rounded(href="javascript:void(0)", role="button", data-bs-toggle="dropdown", aria-haspopup="true", aria-expanded="false")
+-										img.align-text-top.me-1(src=assetUrl(coinConfig.coinIconUrlsByNetwork[activeBlockchain]), style="width: 20px;")
+-
+-									div.dropdown-menu.dropdown-menu-end.shadow(aria-label="Demo Sites")
+-										span.dropdown-header Public Demo Sites
+-
+-										- var demoSites = ["main", "test", "signet"];
+-										
+-										each demoSite in demoSites
+-											a.dropdown-item(href=coinConfig.demoSiteUrlsByNetwork[demoSite])
+-												img.align-text-top.me-2(src=assetUrl(coinConfig.coinIconUrlsByNetwork[demoSite]), style="width: 20px;")
+-												
+-												| #{coinConfig.siteTitlesByNetwork[demoSite].replace("Explorer", "").replace("Bitcoin", "Mainnet")}
+-
+-							if (config.siteTools)
+-								li.nav-item.dropdown.me-0.me-md-2.mt-2.mt-md-0.text-center.text-md-start
+-									a.nav-link.rounded.bg-header-footer-highlight.text-white.dropdown-toggle(href="javascript:void(0)", role="button", data-bs-toggle="dropdown", aria-haspopup="true", aria-expanded="false")
+-										i.bi-tools.me-2.ms-1
+-
+-									div.dropdown-menu.dropdown-menu-end.shadow(aria-label="Tools Items")
+-										each section, sectionIndex in config.site.toolSections
+-											if (sectionIndex > 0)
+-												hr.dropdown-divider.mt-2.mb-1
+-
+-											span.dropdown-header #{section.name}
+-
+-											each itemIndex in section.items
+-												- var item = config.siteTools[itemIndex];
+-
+-												a.dropdown-item(href=item.url)
+-													i(class=item.iconClass, style="width: 20px; margin-right: 10px;")
+-													span  #{item.name}
+-
+-							li.nav-item.dropdown.me-0.me-md-3.mt-2.mt-md-0.text-center.text-md-start
+-								a.nav-link.rounded.bg-header-footer-highlight.text-white.dropdown-toggle(href="javascript:void(0)", id="navbarDropdown", role="button", data-bs-toggle="dropdown", aria-haspopup="true", aria-expanded="false") 
+-									i.bi-gear.me-2.ms-1
+-								
+-								.dropdown-menu.dropdown-menu-end.shadow(aria-labelledby="navbarDropdown")
+-									span.dropdown-header Display Currency
+-
+-									- var items = ["BTC", "sat"];
+-									if (config.queryExchangeRates && global.exchangeRates)
+-										- items.push("local");
+-
+-									.btn-group.ms-3
+-										each item in items
+-											if (userSettings.displayCurrency == item.toLowerCase())
+-												span.btn.btn-primary.btn-sm #{item}
+-
+-											else
+-												a.btn.btn-outline-primary.btn-sm(href=`./changeSetting?name=displayCurrency&value=${item.toLowerCase()}`) #{item}
+-
+-									if (config.queryExchangeRates && global.exchangeRates)
+-										hr.dropdown-divider.mt-3.mb-1
+-
+-										span.dropdown-header Local Currency
+-
+-										- var items = ["USD", "EUR", "GBP"];
+-
+-										each item in items
+-											a.dropdown-item(href=`./changeSetting?name=localCurrency&value=${item.toLowerCase()}`)
+-												.clearfix
+-													.float-start
+-														span #{item}
+-													.float-end
+-														if (userSettings.localCurrency == item.toLowerCase())
+-															i.bi-check2
+-
+-									hr.dropdown-divider.mt-2.mb-2
+-									span.dropdown-header Theme
+-
+-									- var items = ["fa", "sat"];
+-									if (config.queryExchangeRates && global.exchangeRates)
+-										- items.push("local");
+-
+-									.btn-group.ms-3
+-										- let themeNames = ["light", "dark", "dark-v1"];
+-										- let themeIcons = ["bi-sun-fill", "bi-moon-fill", "bi-moon"];
+-										- let themeIconColors = ["text-warning", "", ""];
+-
+-										each themeName, themeIndex in themeNames
+-											a.btn.btn-sm.px-3(id=`theme-toggler-${themeName}`, href=`javascript:void(0);` onclick=`activateTheme('${themeName}'); return false;`, class=(userSettings.uiTheme == themeName ? "btn-primary" : "btn-outline-primary"))
+-												i(class=themeIcons[themeIndex], class=themeIconColors[themeIndex])
+-
+-
+-									hr.dropdown-divider.mt-2.mb-2
+-									span.dropdown-header Display Timezone
+-
+-									- var items = ["fa", "sat"];
+-									if (config.queryExchangeRates && global.exchangeRates)
+-										- items.push("local");
+-
+-									.btn-group.ms-3
+-										a.btn.btn-sm.px-3(href=`./changeSetting?name=uiTimezone&value=utc`, class=(userSettings.uiTimezone == "utc" ? "btn-primary" : "btn-outline-primary")) UTC
+-										a.btn.btn-sm.px-3(href=`./changeSetting?name=uiTimezone&value=local`, class=(userSettings.uiTimezone == "utc" ? "btn-outline-primary" : "btn-primary")) Local
+-
+-									p.px-3.pt-2.small.text-muted "Local" uses your browser's default offset:
+-										span#browser-tz-offset.badge.bg-light.text-dark.ms-1.border
+-										i.bi-info-circle.ms-1(title="This value comes from your brower. If you wish to set a custom offset, you can do so below, in 'More settings...'", data-bs-toggle="tooltip")
+-
+-									hr.dropdown-divider.mt-2.mb-2
+-
+-									a.dropdown-item(href=`./user-settings`) More settings...
+-									a.dropdown-item(href=`./admin/dashboard`) Admin Dashboard
+-
+-
+-							
+-
+-				form.form-inline.d-none.d-lg-inline(method="post", action="./search", style="width: 325px;")
+-					input(type="hidden", name="_csrf", value=csrfToken)
+-					.input-group
+-						input.form-control(type="text", name="query", placeholder="block height/hash, txid, address", value=(query), autocapitalize="off", autocomplete="off", autocorrect="off", spellcheck="false")
+-						
+-						button.btn.btn-primary(type="submit", aria-label="Search")
+-							i.bi-search
+-
+-				form.form-inline.d-lg-none.w-100.mt-2.mt-md-0(method="post", action="./search")
+-					input(type="hidden", name="_csrf", value=csrfToken)
+-					.input-group
+-						input.form-control(type="text", name="query", placeholder="height/hash/txid...", value=(query), autocapitalize="off", autocomplete="off", autocorrect="off", spellcheck="false")
+-						
+-						button.btn.btn-primary(type="submit", aria-label="Search")
+-							i.bi-search
+-		
+-
 +			title Block Zero Explorer
- 
- 	body.bg-header-footer
++
++	body.bg-header-footer.bz-explorer(class=(homepage ? "bz-home" : false))
 +		nav.bz-suite(aria-label="Block Zero sites")
 +			a.bz-suite-brand(href="https://bloz.org")
 +				img(src="https://bloz.org/assets/bloz-logo-nav.png", alt="Block Zero", height="52")
@@ -7760,74 +8961,334 @@ index 5743588..8b30b53 100644
 +			span.bz-suite-live
 +				span.dot
 +				span#suite-height MAINNET LIVE
- 		nav.navbar.navbar-expand-md.navbar-dark.bg-header-footer
- 			.container
- 				a.navbar-brand(href="./")
-@@ -66,16 +88,23 @@ html(lang="en")
- 						if (coinConfig.siteTitlesByNetwork && coinConfig.siteTitlesByNetwork[activeBlockchain])
- 							span.fw-light #{coinConfig.siteTitlesByNetwork[activeBlockchain]}
- 						else
--							span.fw-light Bitcoin Explorer
-+							span.fw-light Block Zero Explorer
- 
- 				if (false && config.demoSite)
- 					- var networkNameMap = {"main": "Mainnet", "test": "Testnet", "signet": "Signet"};
- 					span.badge.bg-primary(title=`This is a public demo, but this tool is designed to be installed and run by all Bitcoiners...<br/><i>Don't Trust, Verify</i>!`, data-bs-toggle="tooltip", data-bs-html="true")
- 						span Public Demo
- 						
--				button.navbar-toggler.navbar-toggler-end(type="button", data-bs-toggle="collapse", data-bs-target="#navbarNav", aria-label="collapse navigation")
--					span.navbar-toggler-icon
--					
-+				.bz-explorer-mobile-row.d-lg-none
-+					form.form-inline.bz-mobile-search(method="post", action="./search")
++		//- Block Zero explorer sub-navigation (Dec 2026): one row of icon links + search, scrolls sideways on phones
++		- var bzNav = [["./", "bi-speedometer2", "Home", "/"], ["./blocks", "bi-boxes", "Blocks", "/blocks"], ["./mempool-summary", "bi-hourglass-split", "Mempool", "/mempool"], ["./mining-summary", "bi-cpu", "Mining", "/mining"], ["./tx-stats", "bi-graph-up", "Charts", "/charts"], ["./peers", "bi-diagram-3", "Network", "/network"], ["./api/docs", "bi-braces", "API", "/api"], ["./tools", "bi-grid-3x3-gap", "Tools", "/tools"]];
++		nav.bz-xnav(aria-label="Explorer")
++			.bz-xnav-inner
++				a.bz-xnav-brand(href="./")
++					i.bi-box-seam
++					span Explorer
++				.bz-xnav-links
++					each item in bzNav
++						a.bz-xnav-link(href=item[0], data-bz-section=item[3])
++							i(class=item[1])
++							span #{item[2]}
++				.bz-xnav-tools
++					form.bz-xnav-search(method="post", action="./search")
 +						input(type="hidden", name="_csrf", value=csrfToken)
-+						.input-group
-+							input.form-control(type="text", name="query", placeholder="height/hash/txid...", value=(query), autocapitalize="off", autocomplete="off", autocorrect="off", spellcheck="false")
-+							button.btn.btn-primary(type="submit", aria-label="Search")
-+								i.bi-search
-+					button.navbar-toggler.navbar-toggler-end(type="button", data-bs-toggle="collapse", data-bs-target="#navbarNav", aria-label="collapse navigation")
-+						span.navbar-toggler-icon
-+
- 				.collapse.navbar-collapse(id="navbarNav")
- 					if (rpcClient)
- 						ul.navbar-nav.me-auto
-@@ -143,10 +172,10 @@ html(lang="en")
- 									.btn-group.ms-3
- 										each item in items
- 											if (userSettings.displayCurrency == item.toLowerCase())
--												span.btn.btn-primary.btn-sm #{item}
-+												span.btn.btn-primary.btn-sm #{item == "BTC" ? "BLOZ" : item}
++						i.bi-search
++						input(type="text", name="query", placeholder="Block height, hash, txid or bz1 address", aria-label="Search", value=(query), autocapitalize="off", autocomplete="off", autocorrect="off", spellcheck="false")
++						button(type="submit", aria-label="Search") Go
++					.dropdown
++						a.bz-xnav-icon(href="javascript:void(0)", role="button", data-bs-toggle="dropdown", aria-expanded="false", aria-label="Settings", title="Settings")
++							i.bi-gear
++						.dropdown-menu.dropdown-menu-end.shadow
++							span.dropdown-header Display unit
++							.btn-group.ms-3
++								each item in ["BTC", "sat"]
++									if (userSettings.displayCurrency == item.toLowerCase())
++										span.btn.btn-primary.btn-sm #{item == "BTC" ? "BLOZ" : "sat"}
++									else
++										a.btn.btn-outline-primary.btn-sm(href=`./changeSetting?name=displayCurrency&value=${item.toLowerCase()}`) #{item == "BTC" ? "BLOZ" : "sat"}
++							hr.dropdown-divider.mt-2.mb-2
++							span.dropdown-header Time zone
++							.btn-group.ms-3
++								a.btn.btn-sm.px-3(href=`./changeSetting?name=uiTimezone&value=utc`, class=(userSettings.uiTimezone == "utc" ? "btn-primary" : "btn-outline-primary")) UTC
++								a.btn.btn-sm.px-3(href=`./changeSetting?name=uiTimezone&value=local`, class=(userSettings.uiTimezone == "utc" ? "btn-outline-primary" : "btn-primary")) Local
++							p.px-3.pt-2.mb-1.small.text-muted Local offset:
++								span#browser-tz-offset.badge.ms-1
++							hr.dropdown-divider.mt-2.mb-2
++							a.dropdown-item(href=`./user-settings`) More settings
++		script.
++			(function(){var p=location.pathname.replace(/\/+$/,"")||"/";var m={"/blocks":"/blocks","/block":"/blocks","/block-height":"/blocks","/block-analysis":"/blocks","/tx":"/blocks","/address":"/blocks","/mempool-summary":"/mempool","/mempool-transactions":"/mempool","/next-block":"/mempool","/predicted-blocks":"/mempool","/mining-summary":"/mining","/difficulty-history":"/mining","/next-halving":"/mining","/block-stats":"/charts","/tx-stats":"/charts","/utxo-set":"/charts","/peers":"/network","/node-details":"/network","/api":"/api","/tools":"/tools","/rpc-browser":"/tools","/rpc-terminal":"/tools"};var s=null;if(p==="/"){s="/";}else{var k=Object.keys(m).filter(function(x){return p===x||p.indexOf(x+"/")===0;}).sort(function(a,b){return b.length-a.length;})[0];if(k){s=m[k];}}document.querySelectorAll(".bz-xnav-link").forEach(function(a){if(s!==null&&a.getAttribute("data-bz-section")===s){a.classList.add("active");if(window.innerWidth<900){a.parentNode.scrollLeft=a.offsetLeft-24;}}});})();
  
- 											else
--												a.btn.btn-outline-primary.btn-sm(href=`./changeSetting?name=displayCurrency&value=${item.toLowerCase()}`) #{item}
-+												a.btn.btn-outline-primary.btn-sm(href=`./changeSetting?name=displayCurrency&value=${item.toLowerCase()}`) #{item == "BTC" ? "BLOZ" : item}
+ 		div.pb-4.pt-3.pt-md-4.bg-main
+ 			div.container.px-2.px-sm-3.mb-large
+@@ -241,96 +135,43 @@ html(lang="en")
+ 					div.alert(class=(userMessageType ? `alert-${userMessageType}` : "alert-warning"), role="alert")
+ 						span #{userMessage}
  
- 									if (config.queryExchangeRates && global.exchangeRates)
- 										hr.dropdown-divider.mt-3.mb-1
-@@ -212,13 +241,6 @@ html(lang="en")
- 						button.btn.btn-primary(type="submit", aria-label="Search")
- 							i.bi-search
+-				div(style="min-height: 500px;")
++				div(style="min-height: 420px;")
+ 					block content
  
--				form.form-inline.d-lg-none.w-100.mt-2.mt-md-0(method="post", action="./search")
--					input(type="hidden", name="_csrf", value=csrfToken)
--					.input-group
--						input.form-control(type="text", name="query", placeholder="height/hash/txid...", value=(query), autocapitalize="off", autocomplete="off", autocorrect="off", spellcheck="false")
--						
--						button.btn.btn-primary(type="submit", aria-label="Search")
--							i.bi-search
+ 				div(style="margin-bottom: 30px;")
+ 
+-		footer.footer.border-top.border-primary.bg-header-footer.pt-3.pb-1.px-3.text-white(style="border-width: 5px !important;")
++		footer.bz-xfooter
+ 			.container
+-				if (!crawlerBot && global.rpcConnected)
+-					.mb-4.mx-6
+-						iframe(id="quoteIframe", title="A Bitcoin Quote of the Day", src="./snippet/quote/random", onload="iframeLoaded('quoteIframe');", scrolling="no", height="0", style="width: 100%;")
+-
+-					hr
+-
+-				
+-				.row.mt-4.mb-6
+-					.col-lg-3
+-						.mb-4
+-							h6 Project
+-
+-							.ms-2
+-								a.footer-link(href="https://github.com/janoside/btc-rpc-explorer") github.com/janoside/btc-rpc-explorer
+-									
+-								if (global.sourcecodeProjectMetadata)
+-									div.mt-2
+-										a.btn.btn-primary.btn-sm.me-3.mb-1.text-decoration-none(href="https://github.com/janoside/btc-rpc-explorer")
+-											i.bi-star-fill.text-warning.me-2
+-											span.badge.bg-white.text-dark #{global.sourcecodeProjectMetadata.stargazers_count}
+-
+-										a.btn.btn-primary.btn-sm.me-3.mb-1.text-decoration-none(href="https://github.com/janoside/btc-rpc-explorer/fork")
+-											i.bi-bezier2.me-2
+-											span.badge.bg-white.text-dark #{global.sourcecodeProjectMetadata.forks_count}
+-
+-					.col-lg-3
+-						.mb-4
+-							h6 App Details
+-
+-							.ms-2
+-								span version: #{global.appVersion}
+-								if (sourcecodeVersion)
+-									br
+-									span commit: 
+-										a.footer-link(href=`https://github.com/janoside/btc-rpc-explorer/commit/${sourcecodeVersion}`) #{sourcecodeVersion}
+-								
+-								br
+-								span released: #{sourcecodeDate}
+-								span(style="font-size: 0.9em;")  (
+-									a.footer-link(href="./changelog") changelog
+-									span )
+-
+-					.col-lg-3
+-						if (config.demoSite)
+-							.mb-4
+-								h6 Public Demos
+-
+-								.ms-2
+-									if (coinConfig.demoSiteUrlsByNetwork && coinConfig.demoSiteUrlsByNetwork.main)
+-										a.footer-link(href=coinConfig.demoSiteUrlsByNetwork.main) #{coinConfig.demoSiteUrlsByNetwork.main}
+-									else
+-										a.footer-link(href="https://bitcoinexplorer.org") https://bitcoinexplorer.org
+-
+-									br
+-
+-									a.footer-link(href="http://btcexpz7xlwrqknqw6p3bok6shf73qtkd6zxct4x4qta2ktvh7ntprad.onion", title="Tor v3 Hidden Service", data-bs-toggle="tooltip") btcexp….onion
+-									span.ms-1 (tor v3)
+-									+copyTextButton("http://btcexpz7xlwrqknqw6p3bok6shf73qtkd6zxct4x4qta2ktvh7ntprad.onion")
+-									
+-									div.mt-2
+-										- var demoSites = ["main", "test", "signet"];
+-										
+-										each demoSite in demoSites
+-											a.me-2(href=coinConfig.demoSiteUrlsByNetwork[demoSite], title=coinConfig.siteTitlesByNetwork[demoSite], data-bs-toggle="tooltip")
+-												img(src=assetUrl(coinConfig.logoUrlsByNetwork[demoSite]), alt=coinConfig.siteTitlesByNetwork[demoSite], style="width: 40px; height: 40px;")
+-
+-					.col-lg-3
+-						.mb-4
+-							h6 Links
+-
+-							.ms-2
+-								span(style="font-size: 1.5rem;")
+-									if (global.sourcecodeProjectMetadata)
+-										a.text-white.mb-1.me-3(href="https://github.com/janoside/btc-rpc-explorer", title="View source code", data-bs-toggle="tooltip")
+-											i.bi-git
+-
+-									a.text-danger.mb-1.me-3(href="https://donate.bitcoinexplorer.org", target="_blank", title="Support this project with a donation", data-bs-toggle="tooltip")
+-										i.bi-heart-fill.text-danger
+-
+-									a.text-white.mb-1(href="https://twitter.com/BitcoinExplorer", target="_blank", title="Follow @BitcoinExplorer on Twitter", data-bs-toggle="tooltip")
+-										i.bi-twitter.text-twitter
+-								
+-								
++				.bz-xfooter-grid
++					div
++						.bz-xfooter-brand
++							img(src="https://bloz.org/assets/bloz-logo-nav.png", alt="", height="34")
++							span Block Zero Explorer
++						p.small.mb-0 Live data straight from a Block Zero (BLOZ) mainnet node. RandomX proof-of-work, 10-minute blocks, 21 million max supply.
++					div
++						h6 Explorer
++						a(href="./blocks") Blocks
++						a(href="./mempool-summary") Mempool
++						a(href="./mining-summary") Mining
++						a(href="./tx-stats") Charts
++					div
++						h6 Network
++						a(href="./peers") Peers
++						a(href="./node-details") Node details
++						a(href="./next-halving") Next halving
++						a(href="./api/docs") Public API
++					div
++						h6 Block Zero
++						a(href="https://bloz.org/") bloz.org
++						a(href="https://pool.bloz.org/") Mining pool
++						a(href="https://bridge.bloz.org/") Bridge
++						a(href="https://bloz.org/wallet/") Wallet
++				.bz-xfooter-bottom
++					span
++						| Based on the open-source
++						a.ms-1(href="https://github.com/janoside/btc-rpc-explorer", rel="noopener") btc-rpc-explorer
++						|  (MIT), adapted for Block Zero.
++					span v#{global.appVersion}
+ 
+ 		+sharedScriptTags
  		
- 
- 
-@@ -411,4 +433,9 @@ html(lang="en")
+@@ -411,4 +252,9 @@ html(lang="en")
  				gtag('config', '#{config.credentials.googleAnalyticsTrackingId}');
  
  		
-+		script(src="https://bloz.org/assets/bloz-header.js?v=27" defer)
++		script(src="https://bloz.org/assets/bloz-header.js?v=36" defer)
 +		//- «Ask AI»-Widget (Task 0e29), siehe /opt/sites/blockzero-mainnet-explorer/BLOZ-HEADER.md
-+		link(rel="stylesheet", href="https://bloz.org/assets/bloz-ai.css?v=2")
++		link(rel="stylesheet", href="https://bloz.org/assets/bloz-ai.css?v=3")
 +		script(src="https://bloz.org/assets/bloz-ai.js?v=4" data-page="explorer" defer)
 +
  		block endOfBody
+diff --git a/views/mempool-summary.pug b/views/mempool-summary.pug
+index e722562..921d8ee 100644
+--- a/views/mempool-summary.pug
++++ b/views/mempool-summary.pug
+@@ -96,9 +96,15 @@ block content
+ 
+ 
+ 
++		.bz-empty#bz-mempool-empty(style="display: none;")
++			i.bi-inbox
++			div.fw-semibold The mempool is empty right now.
++			div.text-muted Every broadcast transaction is already confirmed. New transactions show up here within seconds.
++
+ 		div#detail-charts-and-data
+ 			+contentSection("Fee Rate Distribution")
+-				canvas.mb-3(id="mempoolBarChart", height="100")
++				div.mb-3(style="position: relative; height: 280px;")
++					canvas(id="mempoolBarChart")
+ 
+ 				hr.mt-3
+ 
+@@ -133,12 +139,14 @@ block content
+ 			
+ 
+ 			+contentSection("Size Distribution")
+-				canvas.mb-3(id="txSizesBarChart", height="100")
++				div.mb-3(style="position: relative; height: 280px;")
++					canvas(id="txSizesBarChart")
+ 
+ 			
+ 
+ 			+contentSection("Age Distribution")
+-				canvas.mb-3(id="txAgesBarChart", height="100")
++				div.mb-3(style="position: relative; height: 280px;")
++					canvas(id="txAgesBarChart")
+ 
+ 			.row
+ 				.col
+@@ -221,12 +229,13 @@ block endOfBody
+ 				url: `./internal-api/mempool-summary-status?statusId=${statusId}`
+ 
+ 			}).done((res) => {
+-				if (!res.count) {
++				if (res.count === undefined) {
+ 					// not started yet
+ 					return;
+ 				}
+ 
+-				var percent = new Decimal(res.done).dividedBy(res.count).times(100);
++				// Block Zero: an empty mempool reports count 0 - treat it as finished instead of loading forever
++				var percent = res.count > 0 ? new Decimal(res.done).dividedBy(res.count).times(100) : new Decimal(100);
+ 
+ 				$("#data-progress").css("width", `${percent.toDP(0)}%`);
+ 				$("#progress-text").html(`<span class='fw-bold d-inline-block' style="width: 55px;">${percent.toDP(1)}%</span><span class='small fw-light ms-3'>(${res.done.toLocaleString()} of ${res.count.toLocaleString()})</span>`);
+@@ -237,7 +246,7 @@ block endOfBody
+ 							url: `./internal-api/get-mempool-summary?statusId=${statusId}`
+ 
+ 						}).done((summaryResult) => {
+-							if (summaryResult && summaryResult.count) {
++							if (summaryResult && summaryResult.count !== undefined) {
+ 								summary = summaryResult;
+ 							
+ 								$("#json-content").text(JSON.stringify(summaryResult, null, 4));
+@@ -294,6 +303,7 @@ block endOfBody
+ 				$("#avg-fee-rate").text("-");
+ 
+ 				$("#detail-charts-and-data").hide();
++				$("#bz-mempool-empty").show();
+ 
+ 				$("#main-content").show();
+ 				$("#progress-wrapper").hide();
+@@ -344,6 +354,7 @@ block endOfBody
+ 					]
+ 				},
+ 				options: {
++					maintainAspectRatio: false,
+ 					interaction: {
+ 						intersect: false,
+ 						mode: 'index',
+@@ -403,6 +414,7 @@ block endOfBody
+ 					}]
+ 				},
+ 				options: {
++					maintainAspectRatio: false,
+ 					interaction: {
+ 						intersect: false,
+ 						mode: 'index',
+@@ -451,6 +463,7 @@ block endOfBody
+ 					}]
+ 				},
+ 				options: {
++					maintainAspectRatio: false,
+ 					interaction: {
+ 						intersect: false,
+ 						mode: 'index',
+diff --git a/views/mining-summary.pug b/views/mining-summary.pug
+index eccaa97..42974b9 100644
+--- a/views/mining-summary.pug
++++ b/views/mining-summary.pug
+@@ -8,7 +8,7 @@ block content
+ 
+ 
+ 	+dismissableInfoAlert("miningSummaryPageNoteDismissed", "About Mining Summary...")
+-		| !{markdown("The **Mining Summary** tool queries a range of blocks from Bitcoin Core and tries to identify the miner for each block. The identification of a mining entity is an imperfect process, relying on optional flagging by anonymous entities (though, in practice, it tends to work well).")}
++		| !{markdown("The **Mining Summary** tool queries a range of blocks from the Block Zero node and tries to identify the miner for each block. The identification of a mining entity is an imperfect process, relying on known pool payout addresses (pool.bloz.org) and otherwise showing the payout address of the block reward.")}
+ 		| Use the <b>Filters</b> section below to select the range of blocks to analyze.
+ 
+ 
+diff --git a/views/next-block.pug b/views/next-block.pug
+index d2aeeb7..f36ba27 100644
+--- a/views/next-block.pug
++++ b/views/next-block.pug
+@@ -39,12 +39,17 @@ block content
+ 							span -
+ 
+ 					+summaryItem("Total Fees")
+-						- var subsidy = coinConfig.blockRewardFunction(blockTemplate.height, global.activeBlockchain);
+-						- var totalFees = new Decimal(blockTemplate.coinbasevalue).dividedBy(coinConfig.baseCurrencyUnit.multiplier).minus(subsidy);
++						- var totalFees = blockTemplate.transactions.reduce((sum, tx) => sum.plus(tx.fee || 0), new Decimal(0)).dividedBy(coinConfig.baseCurrencyUnit.multiplier);
+ 
+ 						+valueDisplay(totalFees)
+ 
+-			if (true)
++			if (blockTemplate.transactions.length == 0)
++				.bz-empty
++					i.bi-inbox
++					div.fw-semibold The mempool is empty right now.
++					div.text-muted Block #{blockTemplate.height.toLocaleString()} will contain only the coinbase reward until new transactions arrive.
++
++			else
+ 				+contentSection(blockTemplate.transactions.length.toLocaleString() + " Transaction" + (blockTemplate.transactions.length == 1 ? "" : "s"))
+ 					.table-responsive
+ 						table.table.table-borderless.table-striped.mb-0
+diff --git a/views/next-halving.pug b/views/next-halving.pug
+index 51fda52..c9801b8 100644
+--- a/views/next-halving.pug
++++ b/views/next-halving.pug
+@@ -42,7 +42,7 @@ block content
+ 	else
+ 		.alert.alert-success All halvings are done.
+ 			if (global.activeBlockchain == "main")
+-				span.ms-2 May humanity enjoy the Bitcoin Renaissance.
++				span.ms-2 The block reward halves every 210,000 blocks.
+ 
+ 
+ 	
 diff --git a/views/node-details.pug b/views/node-details.pug
 index 628aaf8..8938ced 100644
 --- a/views/node-details.pug
@@ -7854,3 +9315,16 @@ index e88cf25..3b940a2 100644
  						span #{parseFloat(utxoSetSummary.total_amount).toLocaleString()}
  						+copyTextButton(utxoSetSummary.total_amount)
  
+diff --git a/views/tools.pug b/views/tools.pug
+index e72f972..8ff2b17 100644
+--- a/views/tools.pug
++++ b/views/tools.pug
+@@ -8,7 +8,7 @@ mixin toolSections(sectionsData)
+ 		each indexList in sectionsData
+ 			.col
+ 				ul.list-unstyled.mb-3
+-					each sectionIndex in indexList
++					each sectionIndex in indexList.filter(i => config.site.toolSections[i])
+ 						- var section = config.site.toolSections[sectionIndex];
+ 
+ 						+contentSection(section.name)
