@@ -61,7 +61,7 @@ index 2ba93a6..0866d3d 100644
  	getBlockStatsByHeight: getBlockStatsByHeight,
  	getBlocksStatsByHeight: getBlocksStatsByHeight,
 diff --git a/app/coins/btc.js b/app/coins/btc.js
-index 3273b66..283c14e 100644
+index 3273b66..f90134f 100644
 --- a/app/coins/btc.js
 +++ b/app/coins/btc.js
 @@ -14,10 +14,10 @@ for (let i = 1; i < 34; i++) {
@@ -97,6 +97,15 @@ index 3273b66..283c14e 100644
  		"regtest":"Regtest Explorer",
  		"signet":"Signet Explorer",
  	},
+@@ -106,7 +106,7 @@ module.exports = {
+ 	maxBlockSize: 1000000,
+ 	minTxBytes: 166, // ref: https://en.bitcoin.it/wiki/Maximum_transaction_rate
+ 	minTxWeight: 166 * 4, // hack
+-	difficultyAdjustmentBlockCount: 2016,
++	difficultyAdjustmentBlockCount: 72, // BLOZ: 12 h retarget = 72 blocks (chainparams nPowTargetTimespan)
+ 	maxSupplyByNetwork: {
+ 		"main": new Decimal(20999817.31308491), // ref: https://bitcoin.stackexchange.com/a/38998
+ 		"test": new Decimal(21000000),
 @@ -116,7 +116,7 @@ module.exports = {
  	targetBlockTimeSeconds: 600,
  	targetBlockTimeMinutes: 10,
@@ -7513,10 +7522,43 @@ index cd44069..aa9d045 100644
  router.get("/mining/diff-adj-estimate", asyncHandler(async (req, res, next) => {
  	const { perfId, perfResults } = utils.perfLogNewItem({action:"api.diff-adj-estimate"});
  	res.locals.perfId = perfId;
+diff --git a/views/difficulty-history.pug b/views/difficulty-history.pug
+index e2714e9..b79e60d 100644
+--- a/views/difficulty-history.pug
++++ b/views/difficulty-history.pug
+@@ -200,7 +200,7 @@ block endOfBody
+ 			summary.difficultyData.reverse();
+ 			summary.difficultyDeltaData.reverse();
+ 
+-			let latestBlockStart = 2016 * (summary.difficultyData.length - 1);
++			let latestBlockStart = !{coinConfig.difficultyAdjustmentBlockCount} * (summary.difficultyData.length - 1);
+ 
+ 			for (var i = 0; i < summary.difficultyData.length; i++) {
+ 				var item = summary.difficultyData[i];
+@@ -210,7 +210,7 @@ block endOfBody
+ 				row.attr("id", null);
+ 				//row.addClass("fee-rate-table-row");
+ 
+-				var startBlock = latestBlockStart - 2016 * i;
++				var startBlock = latestBlockStart - !{coinConfig.difficultyAdjustmentBlockCount} * i;
+ 				//var startBlock = 2016 * i;
+ 
+ 				row.find(".data-epoch").text(item.epoch);
 diff --git a/views/includes/blocks-list.pug b/views/includes/blocks-list.pug
-index 66dbe63..f6104d5 100644
+index 66dbe63..98d5d13 100644
 --- a/views/includes/blocks-list.pug
 +++ b/views/includes/blocks-list.pug
+@@ -62,8 +62,8 @@
+ 									span.me-2
+ 										+funItemIcon
+ 
+-							if (block.height % 2016 == 0)
+-								span.me-1(title=`This is the first block of difficulty era #${(block.height / 2016).toLocaleString()}`, data-bs-toggle="tooltip")
++							if (block.height % coinConfig.difficultyAdjustmentBlockCount == 0)
++								span.me-1(title=`This is the first block of difficulty era #${(block.height / coinConfig.difficultyAdjustmentBlockCount).toLocaleString()}`, data-bs-toggle="tooltip")
+ 									i.bi-info-circle
+ 
+ 							a(href=`./block-height/${block.height}`) #{block.height.toLocaleString()}
 @@ -202,7 +202,8 @@
  								- var currencyValueDecimals = 3;
  
@@ -7786,6 +7828,19 @@ index 5743588..8b30b53 100644
 +		script(src="https://bloz.org/assets/bloz-ai.js?v=4" data-page="explorer" defer)
 +
  		block endOfBody
+diff --git a/views/node-details.pug b/views/node-details.pug
+index 628aaf8..8938ced 100644
+--- a/views/node-details.pug
++++ b/views/node-details.pug
+@@ -68,7 +68,7 @@ block content
+ 								br
+ 								small.text-muted (headers: #{getblockchaininfo.headers.toLocaleString()})
+ 
+-						+summaryItem("Difficulty", "Mining difficulty (adjusted every 2016 blocks to maintain the time it takes to process one block at around 10 minutes)")
++						+summaryItem("Difficulty", "Mining difficulty (adjusted every 72 blocks to maintain the time it takes to process one block at around 10 minutes)")
+ 							- var difficultyData = utils.formatLargeNumber(getblockchaininfo.difficulty, 3);
+ 							span.border-dotted(title=parseFloat(getblockchaininfo.difficulty).toLocaleString(), data-bs-toggle="tooltip")
+ 								span #{difficultyData[0]}
 diff --git a/views/snippets/utxo-set.pug b/views/snippets/utxo-set.pug
 index e88cf25..3b940a2 100644
 --- a/views/snippets/utxo-set.pug

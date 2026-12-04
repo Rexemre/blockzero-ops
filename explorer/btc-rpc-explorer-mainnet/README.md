@@ -18,4 +18,4 @@ cp ../bloz-theme.css public/style/bloz-theme.css
 ```
 
 Runtime settings come from `systemd/blockzero-mainnet-explorer.env.example` (never commit the real `.env`).
-Snapshot taken 2026-11-30.
+Snapshot taken 2026-12-04 (difficultyAdjustmentBlockCount 72 = real BLOZ retarget; 2016 showed only 12 of 340 epochs).
