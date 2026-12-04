@@ -1,8 +1,19 @@
 diff --git a/app.js b/app.js
-index 0f797c1..08c5c41 100755
+index 0f797c1..7f012ea 100755
 --- a/app.js
 +++ b/app.js
-@@ -352,6 +352,20 @@ cdnItems.forEach(item => {
+@@ -2,6 +2,10 @@
+ 
+ "use strict";
+ 
++// Tausendertrennzeichen im Explorer: Hochkomma statt Komma (Marlon 04.12.2026)
++const _bzLocale = Number.prototype.toLocaleString;
++Number.prototype.toLocaleString = function(l, o) { const r = _bzLocale.call(this, l || "en-US", o); return (l === undefined || l === "en-US") ? r.replace(/,/g, "'") : r; };
++
+ const os = require('os');
+ const path = require('path');
+ const dotenv = require("dotenv");
+@@ -352,6 +356,20 @@ cdnItems.forEach(item => {
  });
  
  
@@ -23,7 +34,7 @@ index 0f797c1..08c5c41 100755
  process.on("unhandledRejection", (reason, p) => {
  	debugLog("Unhandled Rejection at: Promise", p, "reason:", reason, "stack:", (reason != null ? reason.stack : "null"));
  });
-@@ -1262,7 +1276,7 @@ expressApp.use(function(err, req, res, next) {
+@@ -1262,7 +1280,7 @@ expressApp.use(function(err, req, res, next) {
  	res.status(err.status || 500);
  	res.render('error', {
  		message: err.message,
@@ -308,9 +319,18 @@ index 603be31..1da7566 100644
  	"eur": "€",
  	"gbp": "£"
 diff --git a/app/utils.js b/app/utils.js
-index 0cfd0e9..fcc7065 100644
+index 0cfd0e9..3adb07c 100644
 --- a/app/utils.js
 +++ b/app/utils.js
+@@ -330,7 +330,7 @@ function formatCurrencyAmountInSmallestUnits(amount, forcedDecimalPlaces) {
+ // ref: https://stackoverflow.com/a/2901298/673828
+ function addThousandsSeparators(x) {
+ 	let parts = x.toString().split(".");
+-	parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
++	parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+ 
+ 	return parts.join(".");
+ }
 @@ -360,7 +360,7 @@ function satoshisPerUnitOfLocalCurrency(localCurrency) {
  
  		let exchangedAmt = parseInt(dec);
@@ -364,10 +384,10 @@ index 0cfd0e9..fcc7065 100644
  
  	return null;
 diff --git a/docs/api.js b/docs/api.js
-index 9b88363..4e92f52 100644
+index 9b88363..e29f4f9 100644
 --- a/docs/api.js
 +++ b/docs/api.js
-@@ -3,33 +3,41 @@ module.exports = {
+@@ -3,33 +3,48 @@ module.exports = {
  	"baseUrl": "/api",
  
  	"routes":[
@@ -377,6 +397,13 @@ index 9b88363..4e92f52 100644
 +			"url":"/bz/overview",
 +			"desc":"Block Zero network overview in one call (cached 30 s): height, tip time, average block time and hashrate over the last 144 blocks, difficulty, circulating supply vs. 21M max supply, mempool, peers, next halving and which payout addresses / pools found the last 144 blocks.",
 +			"testUrl":"/bz/overview"
++		},
++
++		{
++			"category":"network",
++			"url":"/bz/chart-data",
++			"desc":"Full chain history for charts (updated every minute), compact columns: startTime + timeDelta[] (block timestamps as differences), ntx[] (transactions per block incl. coinbase), diffSteps[] ([height, difficulty] wherever the difficulty changes). Hashrate of any range = sum(difficulty × 2^32) / elapsed seconds.",
++			"testUrl":"/bz/chart-data"
 +		},
 +
  		// blocks
@@ -413,7 +440,7 @@ index 9b88363..4e92f52 100644
  		},
  
  		{
-@@ -46,7 +54,7 @@ module.exports = {
+@@ -46,7 +61,7 @@ module.exports = {
  			"category":"transactions",
  			"url":"/tx/$TXID",
  			"desc":"Returns the details of the transaction with the given txid.",
@@ -422,7 +449,7 @@ index 9b88363..4e92f52 100644
  		},
  		{
  			"category":"transactions",
-@@ -63,7 +71,7 @@ module.exports = {
+@@ -63,7 +78,7 @@ module.exports = {
  		{
  			"category":"blockchain",
  			"url":"/blockchain/coins",
@@ -431,7 +458,7 @@ index 9b88363..4e92f52 100644
  		},
  		{
  			"category":"blockchain",
-@@ -90,55 +98,25 @@ module.exports = {
+@@ -90,55 +105,25 @@ module.exports = {
  				"offset":"Offset into transactions",
  				"sort":"Sorting direction for transactions ('desc'=new first, 'asc'=old first)"
  			},
@@ -494,7 +521,7 @@ index 9b88363..4e92f52 100644
  		{
  			"category":"mining",
  			"url":"/mining/diff-adj-estimate",
-@@ -176,90 +154,21 @@ module.exports = {
+@@ -176,90 +161,21 @@ module.exports = {
  
  
  		// mempool
@@ -7867,10 +7894,10 @@ index e9ee6d2..1128f91 100644
 +}
 \ No newline at end of file
 diff --git a/routes/apiRouter.js b/routes/apiRouter.js
-index cd44069..434b80e 100644
+index cd44069..7beb949 100644
 --- a/routes/apiRouter.js
 +++ b/routes/apiRouter.js
-@@ -71,6 +71,110 @@ router.get("/version", function(req, res, next) {
+@@ -71,6 +71,251 @@ router.get("/version", function(req, res, next) {
  
  /// BLOCKS
  
@@ -7978,10 +8005,151 @@ index cd44069..434b80e 100644
 +	next();
 +}));
 +
++// Block Zero: compact per-block history for the /charts page (time, tx count, difficulty).
++// Headers are fetched once, kept on disk and extended incrementally; the last blocks are re-read to follow reorgs.
++const BLOZ_CHART_CACHE_FILE = process.env.BTCEXP_BZ_CHART_CACHE || "/var/lib/bloz-explorer/chart-headers.json";
++const BLOZ_CHART_REORG_DEPTH = 12;
++let blozChartState = null;
++let blozChartBuilding = null;
++let blozChartJson = null;
++
++function loadBlozChartState() {
++	try {
++		const data = JSON.parse(require("fs").readFileSync(BLOZ_CHART_CACHE_FILE, "utf8"));
++		if (Array.isArray(data.time) && data.time.length == data.ntx.length && data.time.length == data.diff.length) {
++			return data;
++		}
++	} catch (e) {
++		// no cache yet
++	}
++
++	return {time: [], ntx: [], diff: [], hash: []};
++}
++
++function saveBlozChartState(state) {
++	try {
++		const fs = require("fs");
++		const path = require("path");
++		fs.mkdirSync(path.dirname(BLOZ_CHART_CACHE_FILE), {recursive: true});
++		fs.writeFileSync(BLOZ_CHART_CACHE_FILE + ".tmp", JSON.stringify(state));
++		fs.renameSync(BLOZ_CHART_CACHE_FILE + ".tmp", BLOZ_CHART_CACHE_FILE);
++
++	} catch (e) {
++		utils.logError("bz-chart-save", e);
++	}
++}
++
++async function updateBlozChartState() {
++	if (!blozChartState) {
++		blozChartState = loadBlozChartState();
++	}
++
++	const state = blozChartState;
++	const chain = await coreApi.getBlockchainInfo();
++	const tip = chain.blocks;
++
++	// follow reorgs: re-read the last few blocks we already have
++	let start = Math.max(0, state.time.length - BLOZ_CHART_REORG_DEPTH);
++	if (start > 0) {
++		const check = await rpcApi.getBlockHeaderByHeight(start - 1);
++		if (check.hash != state.hash[start - 1]) {
++			start = 0;
++		}
++	}
++
++	if (start > tip) {
++		start = tip + 1;
++	}
++
++	const fetched = {time: [], ntx: [], diff: [], hash: []};
++	const chunk = 40;
++	for (let h = start; h <= tip; h += chunk) {
++		const heights = [];
++		for (let i = h; i < Math.min(h + chunk, tip + 1); i++) {
++			heights.push(i);
++		}
++
++		const headers = await Promise.all(heights.map(x => rpcApi.getBlockHeaderByHeight(x)));
++		headers.forEach(x => {
++			fetched.time.push(x.time);
++			fetched.ntx.push(x.nTx);
++			fetched.diff.push(x.difficulty);
++			fetched.hash.push(x.hash);
++		});
++	}
++
++	["time", "ntx", "diff", "hash"].forEach(k => {
++		state[k] = state[k].slice(0, start).concat(fetched[k]);
++	});
++
++	state.tip = tip;
++	saveBlozChartState(state);
++
++	// columnar, delta-encoded payload: difficulty only where it changes
++	const diffSteps = [];
++	state.diff.forEach((d, i) => {
++		if (i == 0 || d != state.diff[i - 1]) {
++			diffSteps.push([i, d]);
++		}
++	});
++
++	const timeDelta = state.time.map((t, i) => (i == 0 ? t : t - state.time[i - 1]));
++
++	const json = JSON.stringify({
++		height: tip,
++		startTime: state.time[0],
++		timeDelta: timeDelta,
++		ntx: state.ntx,
++		diffSteps: diffSteps,
++		targetBlockTimeSeconds: 600,
++		updated: Math.floor(Date.now() / 1000)
++	});
++	blozChartJson = {at: Date.now(), tip: tip, json: json};
++}
++
++function refreshBlozChart() {
++	if (!blozChartBuilding) {
++		blozChartBuilding = updateBlozChartState().catch(e => {
++			utils.logError("bz-chart-update", e);
++
++		}).finally(() => {
++			blozChartBuilding = null;
++		});
++	}
++
++	return blozChartBuilding;
++}
++
++router.get("/bz/chart-data", asyncHandler(async (req, res, next) => {
++	try {
++		if (!blozChartJson) {
++			await refreshBlozChart();
++
++		} else if ((Date.now() - blozChartJson.at) > 60000) {
++			// serve the current data now, update in the background
++			refreshBlozChart();
++		}
++
++		if (!blozChartJson) {
++			throw new Error("chart data not ready");
++		}
++
++		res.set("Cache-Control", "public, max-age=60");
++		res.type("application/json").send(blozChartJson.json);
++
++	} catch (e) {
++		utils.logError("bz-chart-data-01", e);
++
++		res.status(503).json({success: false, error: "Chart data is being prepared, please try again in a minute."});
++	}
++
++	next();
++}));
++
  router.get("/blocks/tip", asyncHandler(async (req, res, next) => {
  	try {
  		const getblockchaininfo = await coreApi.getBlockchainInfo();
-@@ -731,6 +835,34 @@ router.get("/mining/hashrate", asyncHandler(async (req, res, next) => {
+@@ -731,6 +976,34 @@ router.get("/mining/hashrate", asyncHandler(async (req, res, next) => {
  	}
  }));
  
@@ -8016,7 +8184,7 @@ index cd44069..434b80e 100644
  router.get("/mining/diff-adj-estimate", asyncHandler(async (req, res, next) => {
  	const { perfId, perfResults } = utils.perfLogNewItem({action:"api.diff-adj-estimate"});
  	res.locals.perfId = perfId;
-@@ -796,8 +928,8 @@ router.get("/mining/next-block", asyncHandler(async (req, res, next) => {
+@@ -796,8 +1069,8 @@ router.get("/mining/next-block", asyncHandler(async (req, res, next) => {
  		//result.feeRateGroups = nextBlockEstimate.feeRateGroups;
  		result.txCount = nextBlockEstimate.blockTemplate.transactions.length;
  
@@ -8028,10 +8196,10 @@ index cd44069..434b80e 100644
  		result.maxFeeTxid = nextBlockEstimate.maxFeeTxid;
  
 diff --git a/routes/baseRouter.js b/routes/baseRouter.js
-index fde2c60..d255515 100644
+index fde2c60..29c3bd1 100644
 --- a/routes/baseRouter.js
 +++ b/routes/baseRouter.js
-@@ -32,6 +32,11 @@ const forceCsrf = csrfApi({ ignoreMethods: [] });
+@@ -32,6 +32,17 @@ const forceCsrf = csrfApi({ ignoreMethods: [] });
  
  let noTxIndexMsg = "\n\nYour node does not have **txindex** enabled. Without it, you can only lookup wallet, mempool, and recently confirmed transactions by their **txid**. Searching for non-wallet transactions that were confirmed more than "+config.noTxIndexSearchDepth+" blocks ago is only possible if the confirmed block height is available.";
  
@@ -8040,10 +8208,16 @@ index fde2c60..d255515 100644
 +	res.redirect(301, config.baseUrl || "/");
 +});
 +
++// Block Zero: the xpub tool derives Bitcoin addresses, so it is not offered here
++router.get("/xyzpub/:extendedPubkey", function(req, res, next) {
++	res.status(501);
++	res.render("error", {error: {status: 501}, errorType: "notSupported"});
++});
++
  router.get("/", asyncHandler(async (req, res, next) => {
  	try {
  		if (req.session.host == null || req.session.host.trim() == "") {
-@@ -1113,7 +1118,7 @@ router.get("/block-height/:blockHeight", asyncHandler(async (req, res, next) =>
+@@ -1113,7 +1124,7 @@ router.get("/block-height/:blockHeight", asyncHandler(async (req, res, next) =>
  		next();
  
  	} catch (err) {
@@ -8052,7 +8226,16 @@ index fde2c60..d255515 100644
  
  		res.locals.pageErrors.push(utils.logError("389wer07eghdd", err));
  
-@@ -1473,7 +1478,7 @@ router.get("/tx/:transactionId", asyncHandler(async (req, res, next) => {
+@@ -1215,7 +1226,7 @@ router.get("/block/:blockHash", asyncHandler(async (req, res, next) => {
+ 		next();
+ 
+ 	} catch (err) {
+-		res.locals.userMessageMarkdown = `Failed to load block: **${blockHash}**`;
++		res.locals.userMessageMarkdown = `Failed to load block: **${utils.asHash(req.params.blockHash)}**`;
+ 
+ 		res.locals.pageErrors.push(utils.logError("32824yhr2973t3d", err));
+ 
+@@ -1473,7 +1484,7 @@ router.get("/tx/:transactionId", asyncHandler(async (req, res, next) => {
  			// No need for error userMessage.
  
  		} else {
@@ -8061,7 +8244,7 @@ index fde2c60..d255515 100644
  		}
  
  		
-@@ -1805,7 +1810,7 @@ router.get("/next-halving", asyncHandler(async (req, res, next) => {
+@@ -1805,7 +1816,7 @@ router.get("/next-halving", asyncHandler(async (req, res, next) => {
  
  router.get("/rpc-terminal", function(req, res, next) {
  	if (!config.demoSite && !req.authenticated) {
@@ -8070,7 +8253,7 @@ index fde2c60..d255515 100644
  		
  		next();
  
-@@ -1879,7 +1884,7 @@ router.post("/rpc-terminal", asyncHandler(async (req, res, next) => {
+@@ -1879,7 +1890,7 @@ router.post("/rpc-terminal", asyncHandler(async (req, res, next) => {
  
  router.get("/rpc-browser", asyncHandler(async (req, res, next) => {
  	if (!config.demoSite && !req.authenticated) {
@@ -8079,6 +8262,20 @@ index fde2c60..d255515 100644
  
  		next();
  
+@@ -2168,6 +2179,13 @@ router.get("/mempool-transactions", asyncHandler(async (req, res, next) => {
+ 	}
+ }));
+ 
++// Block Zero: modern charts page, data comes from /api/bz/chart-data
++router.get("/charts", function(req, res, next) {
++	res.render("charts");
++
++	next();
++});
++
+ router.get("/tx-stats", asyncHandler(async (req, res, next) => {
+ 	const promises = [];
+ 	const perfResults = {};
 diff --git a/views/api-docs.pug b/views/api-docs.pug
 index cdffd43..ae32196 100644
 --- a/views/api-docs.pug
@@ -8096,7 +8293,7 @@ index cdffd43..ae32196 100644
  
  	each cat, catIndex in categories
 diff --git a/views/block-analysis.pug b/views/block-analysis.pug
-index ded3c69..7005411 100644
+index ded3c69..500d775 100644
 --- a/views/block-analysis.pug
 +++ b/views/block-analysis.pug
 @@ -93,7 +93,7 @@ block content
@@ -8117,8 +8314,17 @@ index ded3c69..7005411 100644
  
  								tbody(id="tbody-top-fee-rate-tx")
  									tr.row-prototype(style="display: none;")
+@@ -500,7 +500,7 @@ block endOfBody
+ 				type: 'line',
+ 				data: {
+ 					datasets: [{
+-						borderColor: '#007bff',
++						borderColor: '#3FA9FF',
+ 						borderWidth: 2,
+ 						backgroundColor: 'rgba(0,0,0,0)',
+ 						data: data,
 diff --git a/views/block-stats.pug b/views/block-stats.pug
-index 47f7483..c014a30 100644
+index 47f7483..4179f53 100644
 --- a/views/block-stats.pug
 +++ b/views/block-stats.pug
 @@ -17,7 +17,7 @@ block content
@@ -8129,6 +8335,19 @@ index 47f7483..c014a30 100644
 +			| !{markdown("The **Block Stats** tool queries a range of blocks from the Block Zero node and summarizes the data via graphs. These graphs sometimes expose interesting trends and sometimes show boring, steady-state operation of the network.")}
  			| Use the <b>Filters</b> section below to select the range of blocks to analyze and select the subset of graphs displayed.
  
+ 				
+@@ -196,9 +196,9 @@ block endOfBody
+ 
+ 				var summary = summarizeData(results);
+ 
+-				var red = "#dc3545";
+-				var green = "#28a745";
+-				var blue = "#007bff";
++				var red = "#FF8A9A";
++				var green = "#2EE6A8";
++				var blue = "#3FA9FF";
+ 
+ 				createGraph("fee-rates", ["avg-fee-rate", "median-fee-rate", "min-fee-rate"], [summary.avgfeerate, summary.medianfeerate, summary.minfeerate], [blue, red, green]);
  				
 diff --git a/views/block.pug b/views/block.pug
 index 17e3127..05f09a8 100644
@@ -8152,8 +8371,381 @@ index 17e3127..05f09a8 100644
  								if (result.blockstats.minfeerate || result.blockstats.minfeerate == 0)
  									span #{result.blockstats.minfeerate.toLocaleString()}
  									
+diff --git a/views/charts.pug b/views/charts.pug
+new file mode 100644
+index 0000000..255c17a
+--- /dev/null
++++ b/views/charts.pug
+@@ -0,0 +1,367 @@
++extends layout
++
++block headContent
++	title Charts · Block Zero Explorer
++
++block content
++	//- Block Zero charts (Dec 2026): full chain history from /api/bz/chart-data, aggregated in the browser per time range
++	section.bz-charts
++		.bz-charts-head
++			div
++				.bz-eyebrow Block Zero mainnet · network statistics
++				h1.bz-hero-title Charts
++				p.bz-hero-sub Hashrate, difficulty, block time and activity of the BLOZ chain, from genesis until the latest block.
++			.bz-range(role="group", aria-label="Time range")
++				each r in [["1d", "24H"], ["7d", "7D"], ["30d", "30D"], ["90d", "90D"], ["1y", "1Y"], ["all", "All"]]
++					button(type="button", data-range=r[0], class=(r[0] == "30d" ? "active" : ""), aria-pressed=(r[0] == "30d" ? "true" : "false")) #{r[1]}
++
++		.bz-chart-status#bz-chart-status
++			span.spinner-border.spinner-border-sm.me-2(role="status")
++			span Loading the chain history…
++
++		.bz-kpis#bz-kpis
++			each k in [["hashrate", "bi-lightning-charge", "Avg. hashrate"], ["difficulty", "bi-speedometer", "Difficulty"], ["blocktime", "bi-stopwatch", "Avg. block time"], ["txs", "bi-arrow-left-right", "Transactions"], ["blocks", "bi-box-seam", "Blocks found"]]
++				.bz-kpi
++					i(class=k[1])
++					.bz-kpi-label #{k[2]}
++					.bz-kpi-value(data-kpi=k[0]) …
++					.bz-kpi-sub(data-kpi-sub=k[0]) &nbsp;
++
++		.bz-chart-grid
++			each c in [["hashrate", "Network hashrate", "Estimated from difficulty and block times (work ÷ elapsed time)", "wide"], ["difficulty", "Difficulty", "Adjusts every 72 blocks (~12 h) towards 10-minute blocks", ""], ["blocktime", "Block time", "Average time between blocks · dashed line = 10-minute target", ""], ["txs", "Transactions", "Confirmed transactions, coinbase not counted", ""], ["blocks", "Blocks found", "Blocks mined per interval · dashed line = expected at 10 minutes", ""]]
++				section.bz-chart-card(class=(c[3] == "wide" ? "bz-chart-wide" : ""))
++					.bz-chart-card-head
++						div
++							h2 #{c[1]}
++							.bz-chart-note #{c[2]}
++						.bz-chart-now(data-now=c[0])
++					.bz-chart-box
++						canvas(id=`bz-chart-${c[0]}`, role="img", aria-label=c[1])
++
++		.bz-charts-foot
++			span.bz-muted#bz-chart-meta &nbsp;
++			span.bz-charts-actions
++				a#bz-chart-csv(href="#", download="bloz-chart-data.csv")
++					i.bi-download.me-1
++					| Download CSV
++				a(href="./api/bz/chart-data", target="_blank")
++					i.bi-braces.me-1
++					| Raw data (API)
++
++		section.bz-panel.mt-3
++			.bz-panel-head
++				h2 More statistics
++			.bz-quick.bz-quick-6
++				a(href="./difficulty-history")
++					i.bi-clock-history
++					span Difficulty history
++				a(href="./block-stats")
++					i.bi-stack
++					span Block stats
++				a(href="./tx-stats")
++					i.bi-graph-up
++					span Tx stats
++				a(href="./utxo-set")
++					i.bi-list-columns
++					span UTXO set
++				a(href="./mining-summary")
++					i.bi-cpu
++					span Mining summary
++				a(href="./next-halving")
++					i.bi-square-half
++					span Next halving
++
++block endOfBody
++	+graphPageScriptSetup(true)
++
++	script.
++		(function() {
++			var COLORS = {blue: "#3FA9FF", cyan: "#6FE7FF", teal: "#2EE6A8", silver: "#BFC7D5", muted: "#8a95ab", white: "#F5F7FA", grid: "rgba(111, 231, 255, 0.08)"};
++			var RANGES = {"1d": {sec: 86400, bucket: 3600}, "7d": {sec: 7 * 86400, bucket: 6 * 3600}, "30d": {sec: 30 * 86400, bucket: 86400}, "90d": {sec: 90 * 86400, bucket: 86400}, "1y": {sec: 365 * 86400, bucket: 86400}, "all": {sec: null, bucket: 86400}};
++			var TARGET = 600;
++			var chain = null;
++			var charts = {};
++			var currentRows = [];
++			var currentRange = "30d";
++
++			function fmtHash(h) {
++				if (h == null || !isFinite(h)) return "–";
++				if (h == 0) return "0";
++				var u = ["H/s", "kH/s", "MH/s", "GH/s", "TH/s"], i = 0;
++				while (h >= 1000 && i < u.length - 1) { h /= 1000; i++; }
++				return (h >= 100 ? h.toFixed(0) : h.toFixed(h >= 10 ? 1 : 2)) + " " + u[i];
++			}
++			function fmtDuration(s) {
++				if (s == null || !isFinite(s)) return "–";
++				var m = Math.floor(s / 60), r = Math.round(s % 60);
++				if (r == 60) { m++; r = 0; }
++				return m + ":" + (r < 10 ? "0" : "") + r + " min";
++			}
++			function fmtNum(n, dp) {
++				if (n == null || !isFinite(n)) return "–";
++				return n.toLocaleString("en-US", {maximumFractionDigits: dp == null ? 0 : dp, minimumFractionDigits: 0}).replace(/,/g, "'");
++			}
++			function fmtDiff(d) {
++				if (d == null) return "–";
++				if (d == 0) return "0";
++				return d >= 100 ? fmtNum(d, 0) : String(Number(d.toPrecision(4)));
++			}
++			function fmtChange(now, before) {
++				if (!before || !isFinite(now / before)) return "";
++				var p = (now / before - 1) * 100;
++				var cls = Math.abs(p) < 0.05 ? "flat" : (p > 0 ? "up" : "down");
++				return "<span class='bz-delta " + cls + "'>" + (p > 0 ? "+" : "") + p.toFixed(1) + "%</span> vs. previous period";
++			}
++			function fmtDate(t, bucket) {
++				var d = new Date(t * 1000);
++				var o = bucket < 86400 ? {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"} : {year: "numeric", month: "short", day: "numeric"};
++				return d.toLocaleString("en-US", o);
++			}
++
++			function decode(data) {
++				var n = data.timeDelta.length, time = new Array(n), diff = new Array(n);
++				var t = 0;
++				for (var i = 0; i < n; i++) { t = (i == 0 ? data.timeDelta[0] : t + data.timeDelta[i]); time[i] = t; }
++				var s = 0;
++				for (var j = 0; j < n; j++) {
++					while (s + 1 < data.diffSteps.length && data.diffSteps[s + 1][0] <= j) s++;
++					diff[j] = data.diffSteps[s][1];
++				}
++				return {time: time, ntx: data.ntx, diff: diff, height: data.height, updated: data.updated};
++			}
++
++			// one row per time bucket: hashrate = sum(difficulty * 2^32) / elapsed seconds of those blocks
++			function aggregate(from, to, bucket) {
++				var rows = [], c = chain, n = c.time.length;
++				var start = 1;
++				while (start < n && c.time[start] < from) start++;
++				var cur = null;
++				for (var i = start; i < n && c.time[i] <= to; i++) {
++					var b = Math.floor((c.time[i] - from) / bucket);
++					if (!cur || cur.b != b) {
++						if (cur) rows.push(cur);
++						cur = {b: b, t: from + b * bucket, blocks: 0, txs: 0, work: 0, elapsed: 0, diff: c.diff[i], first: i, last: i};
++					}
++					var dt = c.time[i] - c.time[i - 1];
++					cur.blocks++;
++					cur.txs += Math.max(0, c.ntx[i] - 1);
++					cur.work += c.diff[i] * 4294967296;
++					cur.elapsed += dt;
++					cur.diff = c.diff[i];
++					cur.last = i;
++				}
++				if (cur) rows.push(cur);
++				rows.forEach(function(r) {
++					r.hashrate = r.elapsed > 0 ? r.work / r.elapsed : null;
++					r.blocktime = r.blocks > 0 ? r.elapsed / r.blocks : null;
++				});
++				return rows;
++			}
++
++			function summary(rows) {
++				var s = {blocks: 0, txs: 0, work: 0, elapsed: 0};
++				rows.forEach(function(r) { s.blocks += r.blocks; s.txs += r.txs; s.work += r.work; s.elapsed += r.elapsed; });
++				s.hashrate = s.elapsed > 0 ? s.work / s.elapsed : null;
++				s.blocktime = s.blocks > 0 ? s.elapsed / s.blocks : null;
++				s.diffStart = rows.length ? chain.diff[rows[0].first] : null;
++				s.diffEnd = rows.length ? chain.diff[rows[rows.length - 1].last] : null;
++				return s;
++			}
++
++			// vertical crosshair + dashed reference line
++			var bzPlugin = {
++				id: "bzOverlay",
++				afterDatasetsDraw: function(chart) {
++					var ctx = chart.ctx, area = chart.chartArea, ref = chart.options.plugins.bzRef;
++					if (ref && ref.value != null && chart.scales.y) {
++						var y = chart.scales.y.getPixelForValue(ref.value);
++						if (y >= area.top && y <= area.bottom) {
++							ctx.save(); ctx.setLineDash([5, 5]); ctx.strokeStyle = "rgba(191, 199, 213, 0.55)"; ctx.lineWidth = 1;
++							ctx.beginPath(); ctx.moveTo(area.left, y); ctx.lineTo(area.right, y); ctx.stroke();
++							ctx.setLineDash([]); ctx.fillStyle = COLORS.muted; ctx.font = "11px Inter, sans-serif"; ctx.textAlign = "right";
++							ctx.fillText(ref.label, area.right - 4, y - 5); ctx.restore();
++						}
++					}
++					var act = chart.tooltip && chart.tooltip.getActiveElements();
++					if (act && act.length) {
++						var x = act[0].element.x;
++						ctx.save(); ctx.strokeStyle = "rgba(111, 231, 255, 0.35)"; ctx.lineWidth = 1;
++						ctx.beginPath(); ctx.moveTo(x, area.top); ctx.lineTo(x, area.bottom); ctx.stroke(); ctx.restore();
++					}
++				}
++			};
++
++			function makeChart(key, cfg) {
++				var el = document.getElementById("bz-chart-" + key);
++				var ctx = el.getContext("2d");
++				var fill = cfg.color;
++				if (cfg.gradient) {
++					fill = function(context) {
++						var a = context.chart.chartArea;
++						if (!a) return "rgba(63, 169, 255, 0.15)";
++						var g = context.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
++						g.addColorStop(0, cfg.gradient[0]); g.addColorStop(1, cfg.gradient[1]);
++						return g;
++					};
++				}
++				var mobile = window.innerWidth < 576;
++				return new Chart(ctx, {
++					type: cfg.type,
++					data: {datasets: [{
++						label: cfg.label, data: [], parsing: false,
++						borderColor: cfg.color, backgroundColor: fill, fill: !!cfg.gradient,
++						borderWidth: cfg.type == "bar" ? 0 : 2, borderRadius: 4, borderSkipped: "start",
++						maxBarThickness: 28, categoryPercentage: 0.9, barPercentage: 0.85,
++						pointRadius: 0, pointHoverRadius: 5, pointHoverBorderWidth: 2, pointHoverBorderColor: "#05070A", pointHoverBackgroundColor: cfg.color,
++						tension: cfg.stepped ? 0 : 0.25, stepped: cfg.stepped ? "after" : false
++					}]},
++					plugins: [bzPlugin],
++					options: {
++						responsive: true, maintainAspectRatio: false, animation: {duration: 350},
++						interaction: {mode: "index", intersect: false, axis: "x"},
++						layout: {padding: {top: 6, right: 4}},
++						scales: {
++							x: {type: "time", offset: cfg.type == "bar", grid: {display: false}, border: {color: "rgba(111, 231, 255, 0.14)"},
++								ticks: {color: COLORS.muted, maxRotation: 0, autoSkip: true, autoSkipPadding: mobile ? 18 : 28, font: {size: mobile ? 10 : 11}}},
++							y: {beginAtZero: cfg.beginAtZero !== false, grid: {color: COLORS.grid, drawTicks: false}, border: {display: false},
++								ticks: {color: COLORS.muted, padding: 8, maxTicksLimit: mobile ? 4 : 6, font: {size: mobile ? 10 : 11}, callback: function(v) { return cfg.axis(v); }}}
++						},
++						plugins: {
++							legend: {display: false},
++							bzRef: cfg.ref || null,
++							tooltip: {
++								backgroundColor: "rgba(10, 14, 20, 0.96)", borderColor: "rgba(111, 231, 255, 0.3)", borderWidth: 1,
++								titleColor: COLORS.white, bodyColor: COLORS.silver, footerColor: COLORS.muted,
++								titleFont: {family: "Inter", weight: "600", size: 12}, bodyFont: {family: "Inter", size: 12}, footerFont: {family: "Inter", size: 11, weight: "400"},
++								padding: 10, cornerRadius: 10, displayColors: false, caretSize: 5,
++								callbacks: {
++									title: function(items) { var r = items[0].raw.row, bk = RANGES[currentRange].bucket; return fmtDate(r.t, bk) + (bk < 86400 ? " – " + fmtDate(r.t + bk, bk).split(", ").pop() : (bk > 86400 ? " – " + fmtDate(r.t + bk - 1, bk) : "")); },
++									label: function(item) { return cfg.label + ": " + cfg.tip(item.raw.y); },
++									footer: function(items) { var r = items[0].raw.row; return r.blocks + (r.blocks == 1 ? " block" : " blocks") + " · height " + fmtNum(r.first) + "–" + fmtNum(r.last); }
++								}
++							}
++						}
++					}
++				});
++			}
++
++			function buildCharts() {
++				charts.hashrate = makeChart("hashrate", {type: "line", label: "Hashrate", color: COLORS.blue, gradient: ["rgba(63, 169, 255, 0.35)", "rgba(63, 169, 255, 0.0)"], axis: fmtHash, tip: fmtHash});
++				charts.difficulty = makeChart("difficulty", {type: "line", label: "Difficulty", color: COLORS.cyan, stepped: true, beginAtZero: false, gradient: ["rgba(111, 231, 255, 0.18)", "rgba(111, 231, 255, 0.0)"], axis: fmtDiff, tip: fmtDiff});
++				charts.blocktime = makeChart("blocktime", {type: "line", label: "Avg. block time", color: COLORS.teal, gradient: ["rgba(46, 230, 168, 0.22)", "rgba(46, 230, 168, 0.0)"], axis: function(v) { return Math.round(v / 60) + " min"; }, tip: fmtDuration, ref: {value: TARGET, label: "target 10 min"}});
++				charts.txs = makeChart("txs", {type: "bar", label: "Transactions", color: COLORS.blue, axis: function(v) { return fmtNum(v); }, tip: function(v) { return fmtNum(v); }});
++				charts.blocks = makeChart("blocks", {type: "bar", label: "Blocks", color: COLORS.teal, axis: function(v) { return fmtNum(v); }, tip: function(v) { return fmtNum(v); }, ref: {value: null, label: "expected"}});
++			}
++
++			function render(range) {
++				currentRange = range;
++				var cfg = RANGES[range];
++				var to = chain.time[chain.time.length - 1];
++				var genesis = chain.time[0];
++				var span = cfg.sec || (to - genesis);
++				var bucket = cfg.bucket;
++				if (!cfg.sec && span > 400 * 86400) bucket = 7 * 86400;
++				var from = to - span;
++				// align buckets so the last one ends at the newest block
++				var nb = Math.ceil(span / bucket);
++				from = to - nb * bucket + 1;
++				var rows = aggregate(from, to, bucket);
++				var prev = aggregate(from - nb * bucket, from - 1, bucket);
++				currentRows = rows;
++				RANGES[range].bucket = bucket;
++
++				function pts(key) { return rows.map(function(r) { return {x: (r.t + bucket / 2) * 1000, y: r[key], row: r}; }); }
++				var unit = bucket < 86400 ? (span <= 86400 ? "hour" : "day") : (span <= 120 * 86400 ? "day" : "month");
++				Object.keys(charts).forEach(function(k) {
++					var ch = charts[k];
++					ch.data.datasets[0].data = pts(k == "blocktime" ? "blocktime" : (k == "blocks" ? "blocks" : (k == "txs" ? "txs" : (k == "difficulty" ? "diff" : "hashrate"))));
++					ch.options.scales.x.time = {unit: unit, displayFormats: {hour: "HH:mm", day: "MMM D", month: "MMM YYYY"}};
++					ch.options.scales.x.min = from * 1000; ch.options.scales.x.max = (to + 1) * 1000;
++					ch.data.datasets[0].pointRadius = rows.length <= 2 ? 4 : 0;
++				});
++				// block time axis in whole minutes (5 or 10 min steps)
++				var btMax = 0;
++				rows.forEach(function(r) { if (r.blocktime > btMax) btMax = r.blocktime; });
++				charts.blocktime.options.scales.y.ticks.stepSize = btMax > 2400 ? (btMax > 6000 ? 1800 : 600) : 300;
++				charts.blocks.options.plugins.bzRef = {value: bucket / TARGET, label: "expected " + fmtNum(bucket / TARGET, 1)};
++				Object.keys(charts).forEach(function(k) { charts[k].update(); });
++
++				var s = summary(rows), p = summary(prev);
++				var hasPrev = prev.length > 0 && prev[0].t >= chain.time[0] - bucket;
++				setKpi("hashrate", fmtHash(s.hashrate), hasPrev ? fmtChange(s.hashrate, p.hashrate) : "since genesis");
++				var diffMax = 0;
++				rows.forEach(function(r) { for (var i = r.first; i <= r.last; i++) if (chain.diff[i] > diffMax) diffMax = chain.diff[i]; });
++				setKpi("difficulty", fmtDiff(s.diffEnd), hasPrev && s.diffStart ? fmtChange(s.diffEnd, s.diffStart).replace("vs. previous period", "in this period") : "peak " + fmtDiff(diffMax));
++				setKpi("blocktime", fmtDuration(s.blocktime), "target 10:00 min");
++				setKpi("txs", fmtNum(s.txs), hasPrev ? fmtChange(s.txs, p.txs) : "since genesis");
++				setKpi("blocks", fmtNum(s.blocks), "expected " + fmtNum(span / TARGET));
++
++				var last = rows[rows.length - 1];
++				setNow("hashrate", last ? fmtHash(last.hashrate) : "");
++				setNow("difficulty", fmtDiff(chain.diff[chain.diff.length - 1]));
++				setNow("blocktime", last ? fmtDuration(last.blocktime) : "");
++				setNow("txs", fmtNum(s.txs) + " total");
++				setNow("blocks", fmtNum(s.blocks) + " total");
++
++				var bucketTxt = bucket >= 7 * 86400 ? "1 point per week" : (bucket >= 86400 ? "1 point per day" : "1 point per " + (bucket / 3600) + " h");
++				document.getElementById("bz-chart-meta").textContent = "Up to block " + fmtNum(chain.height) + " · " + bucketTxt + " · times in your local time zone";
++
++				var csv = ["start_utc,blocks,transactions,avg_block_time_s,hashrate_hs,difficulty"].concat(rows.map(function(r) {
++					return new Date(r.t * 1000).toISOString() + "," + r.blocks + "," + r.txs + "," + (r.blocktime == null ? "" : r.blocktime.toFixed(1)) + "," + (r.hashrate == null ? "" : r.hashrate.toFixed(0)) + "," + r.diff;
++				})).join("\n");
++				var a = document.getElementById("bz-chart-csv");
++				a.href = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
++				a.setAttribute("download", "bloz-chart-data-" + range + ".csv");
++			}
++
++			function setKpi(k, v, sub) {
++				document.querySelector("[data-kpi='" + k + "']").textContent = v;
++				document.querySelector("[data-kpi-sub='" + k + "']").innerHTML = sub || "&nbsp;";
++			}
++			function setNow(k, v) { document.querySelector("[data-now='" + k + "']").textContent = v; }
++
++			document.querySelectorAll(".bz-range button").forEach(function(b) {
++				b.addEventListener("click", function() {
++					document.querySelectorAll(".bz-range button").forEach(function(x) { x.classList.remove("active"); x.setAttribute("aria-pressed", "false"); });
++					b.classList.add("active"); b.setAttribute("aria-pressed", "true");
++					if (chain) render(b.getAttribute("data-range"));
++					try { history.replaceState(null, "", "#" + b.getAttribute("data-range")); } catch (e) {}
++				});
++			});
++
++			var initial = (location.hash || "").replace("#", "");
++			if (RANGES[initial]) {
++				document.querySelectorAll(".bz-range button").forEach(function(x) { var on = x.getAttribute("data-range") == initial; x.classList.toggle("active", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
++				currentRange = initial;
++			}
++
++			function load(attempt) {
++				fetch("./api/bz/chart-data").then(function(r) {
++					if (!r.ok) throw new Error("HTTP " + r.status);
++					return r.json();
++				}).then(function(data) {
++					chain = decode(data);
++					document.getElementById("bz-chart-status").style.display = "none";
++					document.querySelector(".bz-charts").classList.add("bz-ready");
++					if (!charts.hashrate) buildCharts();
++					render(currentRange);
++				}).catch(function(e) {
++					var st = document.getElementById("bz-chart-status");
++					if (attempt < 6) {
++						st.lastElementChild.textContent = "Preparing the chain history (first load can take a minute)…";
++						setTimeout(function() { load(attempt + 1); }, 10000);
++					} else {
++						st.innerHTML = "<i class='bi-exclamation-triangle me-2'></i>The chart data is not available right now. Please reload the page in a minute.";
++					}
++				});
++			}
++			load(0);
++
++			// pick up new blocks every 2 minutes
++			setInterval(function() {
++				if (document.hidden || !chain) return;
++				fetch("./api/bz/chart-data").then(function(r) { return r.ok ? r.json() : null; }).then(function(data) {
++					if (data && data.height != chain.height) { chain = decode(data); render(currentRange); }
++				}).catch(function() {});
++			}, 120000);
++		})();
 diff --git a/views/difficulty-history.pug b/views/difficulty-history.pug
-index e2714e9..b79e60d 100644
+index e2714e9..ba8122b 100644
 --- a/views/difficulty-history.pug
 +++ b/views/difficulty-history.pug
 @@ -200,7 +200,7 @@ block endOfBody
@@ -8174,11 +8766,20 @@ index e2714e9..b79e60d 100644
  				//var startBlock = 2016 * i;
  
  				row.find(".data-epoch").text(item.epoch);
+@@ -288,7 +288,7 @@ block endOfBody
+ 
+ 			for (var i = 0; i < datas.length; i++) {
+ 				datasets.push({
+-					borderColor: '#007bff',
++					borderColor: '#3FA9FF',
+ 					borderWidth: 2,
+ 					backgroundColor: 'rgba(0,0,0,0)',
+ 					data: datas[i],
 diff --git a/views/error.pug b/views/error.pug
-index dfa4fed..04491e8 100644
+index dfa4fed..950f3d3 100644
 --- a/views/error.pug
 +++ b/views/error.pug
-@@ -1,42 +1,36 @@
+@@ -1,42 +1,44 @@
  extends layout
  
  block content
@@ -8213,6 +8814,14 @@ index dfa4fed..04491e8 100644
 +			div.fw-semibold The RPC browser and terminal are disabled on this public explorer.
 +			div.text-muted Use the public API or run your own Block Zero node for direct RPC access.
 +			a.btn.btn-primary.mt-3(href="./api/docs") Open the API docs
++
++	else if (errStatus == 501)
++		+pageTitle("Not available")
++		.bz-empty
++			i.bi-key
++			div.fw-semibold Extended public keys (xpub/ypub/zpub) are not supported on Block Zero yet.
++			div.text-muted Search a single bz1 address instead.
++			a.btn.btn-primary.mt-3(href="./") Back to the dashboard
 +
 +	else if (errStatus == 404)
 +		+pageTitle("Not found")
@@ -8338,8 +8947,21 @@ index 20c807d..5268d05 100644
  				each x, xIndex in smartFeeEstimateStrings
  					if (xIndex > 0)
  						span.mx-2.text-muted /
+diff --git a/views/includes/line-graph.pug b/views/includes/line-graph.pug
+index 80e13c4..4783e3a 100644
+--- a/views/includes/line-graph.pug
++++ b/views/includes/line-graph.pug
+@@ -10,7 +10,7 @@ script.
+ 		labels: [#{graphData.labels}],
+ 		data: {
+ 			datasets: [{
+-				borderColor: '#007bff',
++				borderColor: '#3FA9FF',
+ 				borderWidth: 2,
+ 				backgroundColor: 'rgba(0,0,0,0)',
+ 				data: #{graphData.dataVar},
 diff --git a/views/includes/shared-mixins.pug b/views/includes/shared-mixins.pug
-index 4e57cc7..7b9c718 100644
+index 4e57cc7..0680b16 100644
 --- a/views/includes/shared-mixins.pug
 +++ b/views/includes/shared-mixins.pug
 @@ -237,7 +237,7 @@ mixin txList(visibleTxs, txCount, limit, offset, inputsByTxid, options={})
@@ -8359,7 +8981,7 @@ index 4e57cc7..7b9c718 100644
 +	//- Beträge unter 0,01 BLOZ als rex (1 BLOZ = 100'000'000 rex), Tooltip mit der jeweils anderen Einheit
 +	- var useRex = userSettings.displayCurrency == "btc" && Math.abs(val) < 0.01;
 +	- var parts = utils.formatCurrencyAmount(val, useRex ? "sat" : userSettings.displayCurrency);
-+	- var otherUnitTip = useRex ? `${utils.formatCurrencyAmount(val, "btc").simpleVal} BLOZ` : (userSettings.displayCurrency == "btc" ? `${utils.formatCurrencyAmount(val, "sat").intVal.toLocaleString("en-US")} rex` : false);
++	- var otherUnitTip = useRex ? `${utils.formatCurrencyAmount(val, "btc").simpleVal} BLOZ` : (userSettings.displayCurrency == "btc" ? `${utils.formatCurrencyAmount(val, "sat").intVal.toLocaleString("en-US").replace(/,/g, "'")} rex` : false);
  
  	//span #{JSON.stringify(parts)}
  
@@ -8420,6 +9042,24 @@ index 4e57cc7..7b9c718 100644
  					if (parts.lessSignificantDigits)
  						span.text-small.text-muted.ms-1 #{parts.lessSignificantDigits}
  
+@@ -978,8 +981,15 @@ mixin graphPageScriptSetup(dateAdapterNeeded=false)
+ 	
+ 	if (userSettings.uiTheme && ["dark", "dark-v1"].includes(userSettings.uiTheme.toLowerCase()))
+ 		script.
+-			Chart.defaults.color='white';
+-			var gridLineColor = "#1a4280";
++			Chart.defaults.color='#8a95ab';
++			Chart.defaults.font.family = "Inter, system-ui, sans-serif";
++			Chart.defaults.borderColor = "rgba(111, 231, 255, 0.08)";
++			Chart.defaults.plugins.tooltip.backgroundColor = "rgba(10, 14, 20, 0.96)";
++			Chart.defaults.plugins.tooltip.borderColor = "rgba(111, 231, 255, 0.3)";
++			Chart.defaults.plugins.tooltip.borderWidth = 1;
++			Chart.defaults.plugins.tooltip.cornerRadius = 10;
++			Chart.defaults.plugins.tooltip.padding = 10;
++			var gridLineColor = "rgba(111, 231, 255, 0.08)";
+ 	else
+ 		script.
+ 			Chart.defaults.color='black';
 diff --git a/views/includes/tools-card.pug b/views/includes/tools-card.pug
 index d48a62b..74a946f 100644
 --- a/views/includes/tools-card.pug
@@ -8434,10 +9074,10 @@ index d48a62b..74a946f 100644
  
  						.mb-5
 diff --git a/views/index.pug b/views/index.pug
-index 6aa3ef9..cd554a0 100644
+index 6aa3ef9..2f700b0 100644
 --- a/views/index.pug
 +++ b/views/index.pug
-@@ -1,170 +1,247 @@
+@@ -1,170 +1,296 @@
  extends layout
  
  block headContent
@@ -8609,7 +9249,7 @@ index 6aa3ef9..cd554a0 100644
 +					.bz-stat-value(data-bz="supply") …
 +					.bz-progress
 +						span(data-bz="supplyBar", style="width: 0%")
-+					.bz-stat-sub(data-bz="supplySub") of 21,000,000 BLOZ max supply
++					.bz-stat-sub(data-bz="supplySub") of 21'000'000 BLOZ max supply
 +				a.bz-stat(href="./mempool-summary")
 +					i.bi-hourglass-split
 +					.bz-stat-label Mempool
@@ -8625,6 +9265,18 @@ index 6aa3ef9..cd554a0 100644
 +					.bz-stat-label Next halving
 +					.bz-stat-value(data-bz="halving") …
 +					.bz-stat-sub(data-bz="halvingSub") &nbsp;
++
++		//- 30-day trend sparklines, full charts on /charts
++		a.bz-trend(href="./charts")
++			each t in [["hashrate", "Hashrate · 30 days"], ["blocktime", "Block time · 30 days"], ["txs", "Transactions · 30 days"]]
++				.bz-trend-item
++					.bz-trend-head
++						span.bz-stat-label #{t[1]}
++						span.bz-trend-val(data-trend-val=t[0]) …
++					svg.bz-spark(data-trend=t[0], viewBox="0 0 300 56", preserveAspectRatio="none", aria-hidden="true")
++			span.bz-trend-more
++				| All charts
++				i.bi-arrow-right.ms-1
 +
 +		.row.g-3.mb-section
 +			.col-lg-5
@@ -8657,9 +9309,9 @@ index 6aa3ef9..cd554a0 100644
 +						a(href="./difficulty-history")
 +							i.bi-clock-history
 +							span Difficulty
-+						a(href="./tx-stats")
++						a(href="./charts")
 +							i.bi-graph-up
-+							span Tx charts
++							span Charts
 +						a(href="./block-stats")
 +							i.bi-stack
 +							span Block stats
@@ -8725,7 +9377,7 @@ index 6aa3ef9..cd554a0 100644
 +		(function() {
 +			var lastHeight = null;
 +
-+			function fmtInt(n) { return Number(n).toLocaleString("en-US"); }
++			function fmtInt(n) { return Number(n).toLocaleString("en-US").replace(/,/g, "'"); }
 +			function fmtDur(sec) {
 +				sec = Math.max(0, Math.round(sec));
 +				var m = Math.floor(sec / 60), s = sec % 60;
@@ -8763,7 +9415,7 @@ index 6aa3ef9..cd554a0 100644
 +				if (d.supply != null) {
 +					var pct = d.supply / d.maxSupply * 100;
 +					set("supply", fmtInt(Math.round(d.supply)) + "<small> BLOZ</small>");
-+					set("supplySub", pct.toFixed(2) + "% of the 21,000,000 BLOZ max supply");
++					set("supplySub", pct.toFixed(2) + "% of the 21'000'000 BLOZ max supply");
 +					document.querySelector('[data-bz="supplyBar"]').style.width = Math.max(0.5, pct) + "%";
  				}
 +				set("mempool", fmtInt(d.mempoolTxCount) + "<small> tx</small>");
@@ -8805,13 +9457,6 @@ index 6aa3ef9..cd554a0 100644
 -				$("#index-next-block").html(data);
 -				enableTooltipsAndPopovers();
 -			});
--
--			$.get("./api/blocks/tip", function(data) {
--				tipInfo = data;
--			});
--
--			if ($("#index-halving-countdown-wrapper").length) {
--				refreshHalvingCountdownUI();
 +			function refreshBlocks() {
 +				fetch("./", {credentials: "same-origin"}).then(function(r) { return r.text(); }).then(function(html) {
 +					var doc = new DOMParser().parseFromString(html, "text/html");
@@ -8826,15 +9471,58 @@ index 6aa3ef9..cd554a0 100644
 +				}).catch(function() {});
 +			}
  
--				setInterval(checkHalvingCountdown, 3000);
+-			$.get("./api/blocks/tip", function(data) {
+-				tipInfo = data;
+-			});
 +			function load() {
 +				fetch("./api/bz/overview").then(function(r) { return r.json(); }).then(render).catch(function() {});
- 			}
--		});
--		
-+
++			}
+ 
+-			if ($("#index-halving-countdown-wrapper").length) {
+-				refreshHalvingCountdownUI();
 +			load();
 +			setInterval(load, 20000);
++		})();
+ 
+-				setInterval(checkHalvingCountdown, 3000);
+-			}
+-		});
+-		
++	script.
++		// homepage trend sparklines from /api/bz/chart-data (daily buckets, last 30 days)
++		(function() {
++			var COLORS = {hashrate: "#3FA9FF", blocktime: "#2EE6A8", txs: "#6FE7FF"};
++			function fmtHash(h) { var u = ["H/s", "kH/s", "MH/s", "GH/s"], i = 0; while (h >= 1000 && i < u.length - 1) { h /= 1000; i++; } return h.toFixed(h >= 100 ? 0 : 1) + " " + u[i]; }
++			function fmtMin(s) { var m = Math.floor(s / 60), r = Math.round(s % 60); if (r == 60) { m++; r = 0; } return m + ":" + (r < 10 ? "0" : "") + r + " min"; }
++			fetch("./api/bz/chart-data").then(function(r) { return r.ok ? r.json() : null; }).then(function(d) {
++				if (!d) return;
++				var n = d.timeDelta.length, time = [], diff = [], t = 0, s = 0;
++				for (var i = 0; i < n; i++) { t = i == 0 ? d.timeDelta[0] : t + d.timeDelta[i]; time.push(t); while (s + 1 < d.diffSteps.length && d.diffSteps[s + 1][0] <= i) s++; diff.push(d.diffSteps[s][1]); }
++				var to = time[n - 1], from = to - 30 * 86400 + 1, days = [];
++				for (var k = 0; k < 30; k++) days.push({work: 0, el: 0, blocks: 0, txs: 0});
++				for (var j = 1; j < n; j++) {
++					if (time[j] < from) continue;
++					var b = days[Math.min(29, Math.floor((time[j] - from) / 86400))];
++					b.work += diff[j] * 4294967296; b.el += time[j] - time[j - 1]; b.blocks++; b.txs += Math.max(0, d.ntx[j] - 1);
++				}
++				var series = {
++					hashrate: days.map(function(x) { return x.el > 0 ? x.work / x.el : null; }),
++					blocktime: days.map(function(x) { return x.blocks ? x.el / x.blocks : null; }),
++					txs: days.map(function(x) { return x.txs; })
++				};
++				var tot = days.reduce(function(a, x) { a.work += x.work; a.el += x.el; a.blocks += x.blocks; a.txs += x.txs; return a; }, {work: 0, el: 0, blocks: 0, txs: 0});
++				var vals = {hashrate: fmtHash(tot.work / tot.el) + " avg", blocktime: fmtMin(tot.el / tot.blocks) + " avg", txs: tot.txs.toLocaleString("en-US").replace(/,/g, "'") + " total"};
++				Object.keys(series).forEach(function(key) {
++					var v = series[key], svg = document.querySelector("[data-trend='" + key + "']");
++					var nums = v.filter(function(x) { return x != null; }), max = Math.max.apply(null, nums) || 1;
++					var pts = v.map(function(x, i) { return [i * 300 / (v.length - 1), x == null ? null : 52 - (x / max) * 46]; }).filter(function(p) { return p[1] != null; });
++					var line = pts.map(function(p, i) { return (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1); }).join(" ");
++					var c = COLORS[key];
++					svg.innerHTML = "<defs><linearGradient id='g-" + key + "' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='" + c + "' stop-opacity='0.35'/><stop offset='1' stop-color='" + c + "' stop-opacity='0'/></linearGradient></defs>" +
++						"<path d='" + line + " L300 56 L0 56 Z' fill='url(#g-" + key + ")'/><path d='" + line + "' fill='none' stroke='" + c + "' stroke-width='2' vector-effect='non-scaling-stroke' stroke-linejoin='round'/>";
++					document.querySelector("[data-trend-val='" + key + "']").textContent = vals[key];
++				});
++			}).catch(function() {});
 +		})();
 diff --git a/views/layout-iframe.pug b/views/layout-iframe.pug
 index 2b17d8f..0eaafc3 100644
@@ -8861,10 +9549,10 @@ index 2b17d8f..0eaafc3 100644
  		meta(name="msapplication-config", content="./img/network-mainnet/browserconfig.xml")
  		meta(name="theme-color" content="#022e70")
 diff --git a/views/layout.pug b/views/layout.pug
-index 5743588..6711dbb 100644
+index 5743588..dc68d94 100644
 --- a/views/layout.pug
 +++ b/views/layout.pug
-@@ -9,218 +9,112 @@ html(lang="en")
+@@ -9,222 +9,117 @@ html(lang="en")
  		meta(name="csrf-token", content=csrfToken)
  		meta(name="viewport", content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0, shrink-to-fit=no")
  
@@ -8883,7 +9571,7 @@ index 5743588..6711dbb 100644
  		+themeCss
 +		style.
 +			nav.bz-suite{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;padding:10px 24px;background:#05070a;border-bottom:1px solid rgba(111,231,255,.16);font-family:sans-serif}nav.bz-suite a{color:#bfc7d5;text-decoration:none}nav.bz-suite .bz-suite-brand img{height:40px;width:auto;vertical-align:middle}nav.bz-suite .bz-suite-links{display:flex;flex-wrap:wrap;gap:6px 18px}nav.bz-suite a.active{color:#2ee6a8}nav.bz-suite .bz-suite-live{display:none}
-+		link(rel="stylesheet", href="./style/bloz-theme.css?v=4")
++		link(rel="stylesheet", href="./style/bloz-theme.css?v=5")
 +		link(rel="stylesheet", href="https://bloz.org/assets/bloz-header.css?v=30")
  		
  
@@ -9125,7 +9813,7 @@ index 5743588..6711dbb 100644
 +				span.dot
 +				span#suite-height MAINNET LIVE
 +		//- Block Zero explorer sub-navigation (Dec 2026): one row of icon links + search, scrolls sideways on phones
-+		- var bzNav = [["./", "bi-speedometer2", "Home", "/"], ["./blocks", "bi-boxes", "Blocks", "/blocks"], ["./mempool-summary", "bi-hourglass-split", "Mempool", "/mempool"], ["./mining-summary", "bi-cpu", "Mining", "/mining"], ["./tx-stats", "bi-graph-up", "Charts", "/charts"], ["./peers", "bi-diagram-3", "Network", "/network"], ["./api/docs", "bi-braces", "API", "/api"], ["./tools", "bi-grid-3x3-gap", "Tools", "/tools"]];
++		- var bzNav = [["./", "bi-speedometer2", "Home", "/"], ["./blocks", "bi-boxes", "Blocks", "/blocks"], ["./mempool-summary", "bi-hourglass-split", "Mempool", "/mempool"], ["./mining-summary", "bi-cpu", "Mining", "/mining"], ["./charts", "bi-graph-up", "Charts", "/charts"], ["./peers", "bi-diagram-3", "Network", "/network"], ["./api/docs", "bi-braces", "API", "/api"], ["./tools", "bi-grid-3x3-gap", "Tools", "/tools"]];
 +		nav.bz-xnav(aria-label="Explorer")
 +			.bz-xnav-inner
 +				a.bz-xnav-brand(href="./")
@@ -9163,11 +9851,17 @@ index 5743588..6711dbb 100644
 +							hr.dropdown-divider.mt-2.mb-2
 +							a.dropdown-item(href=`./user-settings`) More settings
 +		script.
-+			(function(){var p=location.pathname.replace(/\/+$/,"")||"/";var m={"/blocks":"/blocks","/block":"/blocks","/block-height":"/blocks","/block-analysis":"/blocks","/tx":"/blocks","/address":"/blocks","/mempool-summary":"/mempool","/mempool-transactions":"/mempool","/next-block":"/mempool","/predicted-blocks":"/mempool","/mining-summary":"/mining","/difficulty-history":"/mining","/next-halving":"/mining","/block-stats":"/charts","/tx-stats":"/charts","/utxo-set":"/charts","/peers":"/network","/node-details":"/network","/api":"/api","/tools":"/tools","/rpc-browser":"/tools","/rpc-terminal":"/tools"};var s=null;if(p==="/"){s="/";}else{var k=Object.keys(m).filter(function(x){return p===x||p.indexOf(x+"/")===0;}).sort(function(a,b){return b.length-a.length;})[0];if(k){s=m[k];}}document.querySelectorAll(".bz-xnav-link").forEach(function(a){if(s!==null&&a.getAttribute("data-bz-section")===s){a.classList.add("active");if(window.innerWidth<900){a.parentNode.scrollLeft=a.offsetLeft-24;}}});})();
++			(function(){var p=location.pathname.replace(/\/+$/,"")||"/";var m={"/blocks":"/blocks","/block":"/blocks","/block-height":"/blocks","/block-analysis":"/blocks","/tx":"/blocks","/address":"/blocks","/mempool-summary":"/mempool","/mempool-transactions":"/mempool","/next-block":"/mempool","/predicted-blocks":"/mempool","/mining-summary":"/mining","/difficulty-history":"/mining","/next-halving":"/mining","/charts":"/charts","/block-stats":"/charts","/tx-stats":"/charts","/utxo-set":"/charts","/peers":"/network","/node-details":"/network","/api":"/api","/tools":"/tools","/rpc-browser":"/tools","/rpc-terminal":"/tools"};var s=null;if(p==="/"){s="/";}else{var k=Object.keys(m).filter(function(x){return p===x||p.indexOf(x+"/")===0;}).sort(function(a,b){return b.length-a.length;})[0];if(k){s=m[k];}}document.querySelectorAll(".bz-xnav-link").forEach(function(a){if(s!==null&&a.getAttribute("data-bz-section")===s){a.classList.add("active");if(window.innerWidth<900){a.parentNode.scrollLeft=a.offsetLeft-24;}}});})();
  
  		div.pb-4.pt-3.pt-md-4.bg-main
  			div.container.px-2.px-sm-3.mb-large
-@@ -241,96 +135,43 @@ html(lang="en")
+-				if (pageErrors && pageErrors.length > 0)
++				//- Block Zero: a "not found" message is enough for visitors; the technical error list only shows without one
++				if (pageErrors && pageErrors.length > 0 && !userMessage && !userMessageMarkdown)
+ 					include includes/page-errors-modal.pug
+ 
+ 					div.alert.alert-danger
+@@ -241,96 +136,56 @@ html(lang="en")
  					div.alert(class=(userMessageType ? `alert-${userMessageType}` : "alert-warning"), role="alert")
  						span #{userMessage}
  
@@ -9175,6 +9869,19 @@ index 5743588..6711dbb 100644
 +				div(style="min-height: 420px;")
  					block content
  
++					if ((userMessage || userMessageMarkdown) && pageErrors && pageErrors.length > 0)
++						.bz-empty.bz-notfound
++							i.bi-search
++							div.fw-semibold Nothing found for this request.
++							div.text-muted.mb-3 Check the block height, block hash, transaction id or bz1 address and try again.
++							form.bz-hero-search.bz-notfound-search(method="post", action="./search")
++								input(type="hidden", name="_csrf", value=csrfToken)
++								i.bi-search
++								input(type="text", name="query", placeholder="Block height, hash, txid or bz1 address", aria-label="Search the Block Zero chain", autocapitalize="off", autocomplete="off", autocorrect="off", spellcheck="false")
++								button(type="submit") Search
++							a.bz-panel-link(href="./") Back to the dashboard
++								i.bi-arrow-right.ms-1
++
  				div(style="margin-bottom: 30px;")
  
 -		footer.footer.border-top.border-primary.bg-header-footer.pt-3.pb-1.px-3.text-white(style="border-width: 5px !important;")
@@ -9274,7 +9981,7 @@ index 5743588..6711dbb 100644
 +						a(href="./blocks") Blocks
 +						a(href="./mempool-summary") Mempool
 +						a(href="./mining-summary") Mining
-+						a(href="./tx-stats") Charts
++						a(href="./charts") Charts
 +					div
 +						h6 Network
 +						a(href="./peers") Peers
@@ -9296,7 +10003,7 @@ index 5743588..6711dbb 100644
  
  		+sharedScriptTags
  		
-@@ -411,4 +252,9 @@ html(lang="en")
+@@ -411,4 +266,9 @@ html(lang="en")
  				gtag('config', '#{config.credentials.googleAnalyticsTrackingId}');
  
  		
@@ -9629,3 +10336,51 @@ index b8d221f..034596b 100644
  								if (!mempoolDetails && !global.txindexAvailable)
  									span.border-dotted(title="Determining the fee of confirmed transactions requires txindex to be enabled", data-bs-toggle="tooltip")
  										i.bi-backspace.text-danger.me-2
+diff --git a/views/utxo-set.pug b/views/utxo-set.pug
+index d8f9b6e..20e7508 100644
+--- a/views/utxo-set.pug
++++ b/views/utxo-set.pug
+@@ -7,34 +7,34 @@ block content
+ 	+pageTitle("UTXO Set", "\"Run the Numbers\"")
+ 
+ 	+dismissableInfoAlert("utxoSetPageNoteDismissed", "About the UTXO Set...")
+-		.mb-2 A <b>UTXO</b>, or Unspent Transaction Output, defines a spendable unit of BTC. Every UTXO, when spent, is effectively destroyed and replaced with multiple other UTXOs of different values (see simplified example below), a process analogous to smelting and re-forging physical coins each time they are spent (impractical in the physical world, but easy when working with bits of data).
++		.mb-2 A <b>UTXO</b>, or Unspent Transaction Output, defines a spendable unit of BLOZ. Every UTXO, when spent, is effectively destroyed and replaced with multiple other UTXOs of different values (see simplified example below), a process analogous to smelting and re-forging physical coins each time they are spent (impractical in the physical world, but easy when working with bits of data).
+ 		
+ 		.my-4
+ 			.d-block.d-md-none.text-center
+-				.badge.bg-light.text-dark UTXO #1 (1 BTC)
++				.badge.bg-light.text-dark UTXO #1 (1 BLOZ)
+ 				div &darr;
+ 				.badge.bg-danger spend (destroy)
+ 				div &darr;
+ 				div
+-					.badge.bg-light.text-dark UTXO #2 (0.25 BTC)
++					.badge.bg-light.text-dark UTXO #2 (0.25 BLOZ)
+ 					br
+-					.badge.bg-light.text-dark UTXO #3 (0.75 BTC)
++					.badge.bg-light.text-dark UTXO #3 (0.75 BLOZ)
+ 
+ 			.d-none.d-md-block.text-center.mb-3
+ 				.d-flex.justify-content-center
+ 					div
+-						span.badge.bg-light.text-dark.border UTXO #1 (1 BTC)
++						span.badge.bg-light.text-dark.border UTXO #1 (1 BLOZ)
+ 					div
+ 						span.mx-2 &rarr;
+ 						.badge.bg-danger spend (destroy)
+ 						span.mx-2 &rarr;
+ 					div
+-						span.badge.bg-light.text-dark UTXO #2 (0.25 BTC)
++						span.badge.bg-light.text-dark UTXO #2 (0.25 BLOZ)
+ 						br
+-						span.badge.bg-light.text-dark UTXO #3 (0.75 BTC)
++						span.badge.bg-light.text-dark UTXO #3 (0.75 BLOZ)
+ 
+-		.mb-2 With this in mind, the <b>UTXO Set</b> is the set of all UTXOs and defines all spendable BTC units.
+-		.mb-2 Every BTC node is capable of <b>independently and trustlessly</b> verifying the entire UTXO Set! Your node has done (or is currently doing) that verification.
++		.mb-2 With this in mind, the <b>UTXO Set</b> is the set of all UTXOs and defines all spendable BLOZ units.
++		.mb-2 Every Block Zero node is capable of <b>independently and trustlessly</b> verifying the entire UTXO Set! Your node has done (or is currently doing) that verification.
+ 
+ 		| (Note that the verification process can be <i>quite</i> slow, depending on the node's hardware configuration and indexing options used.)
+ 

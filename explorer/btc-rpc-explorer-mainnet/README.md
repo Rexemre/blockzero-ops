@@ -28,3 +28,10 @@ cp ../bloz-theme.css public/style/bloz-theme.css
 
 Runtime settings come from `systemd/blockzero-mainnet-explorer.env.example` (never commit the real `.env`).
 Snapshot taken 2026-12-04 (difficultyAdjustmentBlockCount 72 = real BLOZ retarget; 2016 showed only 12 of 340 epochs).
+
+Charts 2026-12-05: new page `/charts` (menu "Charts") with hashrate, difficulty, block time, transactions and blocks found
+over the whole chain, time filter 24H/7D/30D/90D/1Y/All, tooltips with block range, CSV download; data from
+`GET /api/bz/chart-data` (all block headers, cached on disk in `/var/lib/bloz-explorer/chart-headers.json`, override with
+`BTCEXP_BZ_CHART_CACHE`, updated every minute, re-reads the last 12 blocks for reorgs). Homepage shows a 30-day trend strip.
+Older chart pages use the BLOZ colours. Not-found pages show a search box, `/xyzpub/*` answers 501 (Bitcoin-only tool).
+This snapshot of `bloz-mainnet.patch` already contains `hochkomma.patch` (do not apply it twice).
