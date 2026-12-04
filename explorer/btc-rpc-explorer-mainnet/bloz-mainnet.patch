@@ -167,7 +167,7 @@ index 6cd9133..ad2cb0b 100644
  				block.subsidy = coinConfig.blockRewardFunction(block.height, global.activeBlockchain);
  				return block;
 diff --git a/app/coins/btc.js b/app/coins/btc.js
-index 3273b66..f90134f 100644
+index 3273b66..0a9ff45 100644
 --- a/app/coins/btc.js
 +++ b/app/coins/btc.js
 @@ -14,10 +14,10 @@ for (let i = 1; i < 34; i++) {
@@ -181,6 +181,18 @@ index 3273b66..f90134f 100644
 -		values:["", "btc", "BTC"],
 +		values:["", "bloz", "BLOZ"],
  		decimalPlaces:8
+ 	},
+ 	{
+@@ -36,9 +36,9 @@ const currencyUnits = [
+ 	},
+ 	{
+ 		type:"native",
+-		name:"sat",
++		name:"rex",
+ 		multiplier:100000000,
+-		values:["sat", "satoshi"],
++		values:["sat", "rex", "satoshi"],
+ 		decimalPlaces:0
  	},
  	{
 @@ -60,8 +60,8 @@ const currencyUnits = [
@@ -261,7 +273,7 @@ index 08f060d..1e1913f 100644
  	/* 11 */	{name:"Block Analysis", url:"./block-analysis", desc:"Summary analysis for all transactions in a block.", iconClass:"bi-chevron-double-down"},
  	/* 12 */	{name:"Difficulty History", url:"./difficulty-history", desc:"Details of difficulty changes over time.", iconClass:"bi-clock-history"},
 diff --git a/app/currencies.js b/app/currencies.js
-index 603be31..ffd1624 100644
+index 603be31..1da7566 100644
 --- a/app/currencies.js
 +++ b/app/currencies.js
 @@ -2,7 +2,7 @@ global.currencyTypes = {
@@ -273,11 +285,21 @@ index 603be31..ffd1624 100644
  		multiplier:1,
  		default:true,
  		decimalPlaces:8
-@@ -40,8 +40,11 @@ global.currencyTypes = {
+@@ -10,7 +10,7 @@ global.currencyTypes = {
+ 	"sat": {
+ 		id: "sat",
+ 		type:"native",
+-		name:"sat",
++		name:"rex",
+ 		multiplier:100000000,
+ 		decimalPlaces:0
+ 	},
+@@ -40,8 +40,12 @@ global.currencyTypes = {
  	},
  };
  
 +global.currencyTypes["bloz"] = global.currencyTypes["btc"];
++global.currencyTypes["rex"] = global.currencyTypes["sat"];
 +
  global.currencySymbols = {
  	"btc": "₿",
@@ -286,9 +308,18 @@ index 603be31..ffd1624 100644
  	"eur": "€",
  	"gbp": "£"
 diff --git a/app/utils.js b/app/utils.js
-index 0cfd0e9..f0e222c 100644
+index 0cfd0e9..fcc7065 100644
 --- a/app/utils.js
 +++ b/app/utils.js
+@@ -360,7 +360,7 @@ function satoshisPerUnitOfLocalCurrency(localCurrency) {
+ 
+ 		let exchangedAmt = parseInt(dec);
+ 
+-		return {amt:addThousandsSeparators(exchangedAmt),amtRaw:exchangedAmt, unit:`sat/${localCurrencyType.symbol}`}
++		return {amt:addThousandsSeparators(exchangedAmt),amtRaw:exchangedAmt, unit:`rex/${localCurrencyType.symbol}`}
+ 	}
+ 
+ 	return null;
 @@ -608,22 +608,31 @@ function identifyMiner(coinbaseTx, blockHeight) {
  	}
  
@@ -333,7 +364,7 @@ index 0cfd0e9..f0e222c 100644
  
  	return null;
 diff --git a/docs/api.js b/docs/api.js
-index 9b88363..f2c57a6 100644
+index 9b88363..4e92f52 100644
 --- a/docs/api.js
 +++ b/docs/api.js
 @@ -3,33 +3,41 @@ module.exports = {
@@ -463,7 +494,7 @@ index 9b88363..f2c57a6 100644
  		{
  			"category":"mining",
  			"url":"/mining/diff-adj-estimate",
-@@ -176,15 +154,10 @@ module.exports = {
+@@ -176,90 +154,21 @@ module.exports = {
  
  
  		// mempool
@@ -480,7 +511,12 @@ index 9b88363..f2c57a6 100644
  			"example": {"loaded":true,"size":225,"bytes":76209,"usage":410496,"total_fee":0.01763495,"maxmempool":15000000,"mempoolminfee":0.00001,"minrelaytxfee":0.00001,"unbroadcastcount":0}
  		},
  		{
-@@ -196,70 +169,6 @@ module.exports = {
+ 			"category":"mempool",
+ 			"url":"/mempool/fees",
+-			"desc":"Returns recommended fee rates in sats/vB for next block, ~30 min, 1 hr, and 1 day.",
++			"desc":"Returns recommended fee rates in rex/vB for next block, ~30 min, 1 hr, and 1 day.",
+ 			"example": {"nextBlock":17,"30min":9,"60min":9,"1day":9}
+ 		},
  
  
  
@@ -8060,7 +8096,7 @@ index cdffd43..ae32196 100644
  
  	each cat, catIndex in categories
 diff --git a/views/block-analysis.pug b/views/block-analysis.pug
-index ded3c69..b584aaf 100644
+index ded3c69..7005411 100644
 --- a/views/block-analysis.pug
 +++ b/views/block-analysis.pug
 @@ -93,7 +93,7 @@ block content
@@ -8072,6 +8108,15 @@ index ded3c69..b584aaf 100644
  
  							tbody(id="tbody-top-daysdestroyed-tx")
  								tr.row-prototype(style="display: none;")
+@@ -130,7 +130,7 @@ block content
+ 										th.text-card-highlight.text-uppercase.fw-light Transaction
+ 										th.text-end.text-card-highlight.fw-light
+ 											span.text-uppercase Fee Rate
+-											small.ms-2 (sat/vB)
++											small.ms-2 (rex/vB)
+ 
+ 								tbody(id="tbody-top-fee-rate-tx")
+ 									tr.row-prototype(style="display: none;")
 diff --git a/views/block-stats.pug b/views/block-stats.pug
 index 47f7483..c014a30 100644
 --- a/views/block-stats.pug
@@ -8085,6 +8130,28 @@ index 47f7483..c014a30 100644
  			| Use the <b>Filters</b> section below to select the range of blocks to analyze and select the subset of graphs displayed.
  
  				
+diff --git a/views/block.pug b/views/block.pug
+index 17e3127..05f09a8 100644
+--- a/views/block.pug
++++ b/views/block.pug
+@@ -113,7 +113,7 @@ block content
+ 									+valueDisplay(currencyValue)
+ 
+ 							if (result.blockstats.feerate_percentiles)
+-								+summaryItem("Rate Percentiles", null, "sat/vB")
++								+summaryItem("Rate Percentiles", null, "rex/vB")
+ 									- var percentiles = [[10, 0], [50, 2], [90, 4]];
+ 
+ 									if (true)
+@@ -127,7 +127,7 @@ block content
+ 													| #{result.blockstats.feerate_percentiles[item[1]]}
+ 
+ 
+-							+summaryItem("Min / Max Rates", null, "sat/vB")
++							+summaryItem("Min / Max Rates", null, "rex/vB")
+ 								if (result.blockstats.minfeerate || result.blockstats.minfeerate == 0)
+ 									span #{result.blockstats.minfeerate.toLocaleString()}
+ 									
 diff --git a/views/difficulty-history.pug b/views/difficulty-history.pug
 index e2714e9..b79e60d 100644
 --- a/views/difficulty-history.pug
@@ -8184,9 +8251,22 @@ index dfa4fed..04491e8 100644
 +			div.text-muted The error was logged. Please try again or go back to the dashboard.
 +			a.btn.btn-primary.mt-3(href="./") Back to the dashboard
 diff --git a/views/includes/blocks-list.pug b/views/includes/blocks-list.pug
-index 66dbe63..98d5d13 100644
+index 66dbe63..4db1d35 100644
 --- a/views/includes/blocks-list.pug
 +++ b/views/includes/blocks-list.pug
+@@ -24,10 +24,10 @@
+ 
+ 				if (blockstatsByHeight)
+ 					th.text-end.text-card-highlight.fw-normal.text-uppercase.d-none.d-md-table-cell
+-						span.border-dotted(title="The min/avg/max fee rates (sat/vB) for transactions in this block.", data-bs-toggle="tooltip") Fee Rates
++						span.border-dotted(title="The min/avg/max fee rates (rex/vB) for transactions in this block.", data-bs-toggle="tooltip") Fee Rates
+ 				else
+ 					th.text-end.text-card-highlight.fw-normal.text-uppercase
+-						span.border-dotted(title="The average fee (sat/vB) for all block transactions.", data-bs-toggle="tooltip") Avg Fee
++						span.border-dotted(title="The average fee (rex/vB) for all block transactions.", data-bs-toggle="tooltip") Avg Fee
+ 
+ 
+ 				th.text-end.text-card-highlight.fw-normal.text-uppercase.d-none.d-lg-table-cell Σ Fees
 @@ -62,8 +62,8 @@
  									span.me-2
  										+funItemIcon
@@ -8208,11 +8288,89 @@ index 66dbe63..98d5d13 100644
  
  								else
  									+valueDisplay(block.totalFees)
+diff --git a/views/includes/index-network-summary.pug b/views/includes/index-network-summary.pug
+index 20c807d..5268d05 100644
+--- a/views/includes/index-network-summary.pug
++++ b/views/includes/index-network-summary.pug
+@@ -55,7 +55,7 @@ if (exchangeRates)
+ 					span.me-1 #{formatData.symbol}
+ 					| #{formatData.val}
+ 
+-			+summaryItem("Sats Rate")
++			+summaryItem("Rex Rate")
+ 				- var satsRateData = utils.satoshisPerUnitOfLocalCurrency(userSettings.localCurrency);
+ 				span #{satsRateData.amt}
+ 					small  #{satsRateData.unit}
+@@ -300,7 +300,7 @@ if (exchangeRates)
+ 						const formatFees = (inputVal) => {
+ 							const displayCurrency = userSettings.displayCurrency == "local" ? userSettings.localCurrency : userSettings.displayCurrency;
+ 							const parts = utils.formatCurrencyAmount(inputVal, displayCurrency)
+-							const currencyType = currencyTypes[parts.currencyUnit.toLowerCase()]
++							const currencyType = currencyTypes[parts.currencyUnit.toLowerCase() == "rex" ? "sat" : parts.currencyUnit.toLowerCase()]
+ 							let val = parts.val
+ 							if (currencyType.type == "exchanged") {
+ 								// Remove any decimals
+@@ -309,12 +309,12 @@ if (exchangeRates)
+ 								// so that the two elements remain on the same line
+ 								return `${currencyType.symbol}&nbsp;${val}`
+ 							}
+-							if (parts.currencyUnit == "sat") {
++							if (parts.currencyUnit == "rex") {
+ 								// Add K, M, G, ... suffix to amount
+ 								const largeNumberData = utils.formatLargeNumberSignificant(parts.intVal, 3);
+ 								val = `${largeNumberData[0]}${largeNumberData[1].abbreviation}`
+ 							}
+-							// Amount followed by minimized currency name (BTC or sat) with a non-breaking space in-between
++							// Amount followed by minimized currency name (BLOZ or rex) with a non-breaking space in-between
+ 							return `${val}&nbsp;<span class='text-tiny'>${currencyType.name}</span>`
+ 						}
+ 					- const warningFees = formatFees(thresholds_totalFees.warning)
+@@ -342,10 +342,10 @@ if (exchangeRates)
+ 				| - #{new Decimal(nextBlockMaxFeeRate).toDP(0)}
+ 				a(href=`./tx/${nextBlockMaxFeeTxid}`)
+ 					i.bi-circle
+-				small.ms-2.text-muted sat/vB
++				small.ms-2.text-muted rex/vB
+ 
+ 		if (smartFeeEstimateStrings.length > 0)
+-			+summaryItem(`Smart Fees`, `The recommended fee rate to target confirmation in ${smartFeeEstimateBlocks.join(", ")} blocks`, "sat/vB")
++			+summaryItem(`Smart Fees`, `The recommended fee rate to target confirmation in ${smartFeeEstimateBlocks.join(", ")} blocks`, "rex/vB")
+ 				each x, xIndex in smartFeeEstimateStrings
+ 					if (xIndex > 0)
+ 						span.mx-2.text-muted /
 diff --git a/views/includes/shared-mixins.pug b/views/includes/shared-mixins.pug
-index 4e57cc7..8c67591 100644
+index 4e57cc7..7b9c718 100644
 --- a/views/includes/shared-mixins.pug
 +++ b/views/includes/shared-mixins.pug
-@@ -408,7 +408,7 @@ mixin _valueDisplaySat(val, summarizeMin=Infinity, summarizeDecimals=3)
+@@ -237,7 +237,7 @@ mixin txList(visibleTxs, txCount, limit, offset, inputsByTxid, options={})
+ 									if (txFee > 0)
+ 										span.ms-2 (
+ 											| #{parseInt(txFee.dividedBy(tx.vsize).times(coinConfig.baseCurrencyUnit.multiplier)).toLocaleString()}
+-											span.text-tiny.ms-1 sat/vB
++											span.text-tiny.ms-1 rex/vB
+ 											span )
+ 								
+ 
+@@ -375,13 +375,16 @@ mixin valueDisplay(val, options={})
+ 
+ 
+ mixin _valueDisplayBtc(val, options={})
+-	- var parts = utils.formatCurrencyAmount(val, userSettings.displayCurrency);
++	//- Beträge unter 0,01 BLOZ als rex (1 BLOZ = 100'000'000 rex), Tooltip mit der jeweils anderen Einheit
++	- var useRex = userSettings.displayCurrency == "btc" && Math.abs(val) < 0.01;
++	- var parts = utils.formatCurrencyAmount(val, useRex ? "sat" : userSettings.displayCurrency);
++	- var otherUnitTip = useRex ? `${utils.formatCurrencyAmount(val, "btc").simpleVal} BLOZ` : (userSettings.displayCurrency == "btc" ? `${utils.formatCurrencyAmount(val, "sat").intVal.toLocaleString("en-US")} rex` : false);
+ 
+ 	//span #{JSON.stringify(parts)}
+ 
+ 	//span.d-inline.d-sm-none.fw-light.me-tiny ₿
+ 	
+-	span #{parts.val}
++	span(class=(otherUnitTip ? "border-dotted" : false), title=otherUnitTip, data-bs-toggle=(otherUnitTip ? "tooltip" : false)) #{parts.val}
+ 		if (parts.lessSignificantDigits && !options.hideLessSignificantDigits)
+ 			span.text-small.text-darken.ms-1 #{parts.lessSignificantDigits}
+ 
+@@ -408,7 +411,7 @@ mixin _valueDisplaySat(val, summarizeMin=Infinity, summarizeDecimals=3)
  		span #{largeNumberData[1].abbreviation}
  		
  	else
@@ -8221,7 +8379,7 @@ index 4e57cc7..8c67591 100644
  
  
  	if (exchangeRates)
-@@ -431,12 +431,12 @@ mixin _valueDisplayLocal(val, summarizeMin=Infinity, summarizeDecimals=3)
+@@ -431,16 +434,16 @@ mixin _valueDisplayLocal(val, summarizeMin=Infinity, summarizeDecimals=3)
  	if (Math.abs(parts.intVal) >= summarizeMin)
  		- var largeNumberData = utils.formatLargeNumberSignificant(parts.intVal, summarizeDecimals >= 0 ? summarizeDecimals : 3);
  		//span #{JSON.stringify(largeNumberData)} #{parts.intVal}
@@ -8236,7 +8394,12 @@ index 4e57cc7..8c67591 100644
  	
  
  mixin valueDisplaySpecial(val, maxDecimals=-1, summarizeAlways=false, summarizeMin=Infinity, summarizeDecimals=-1)
-@@ -462,16 +462,16 @@ mixin valueDisplaySpecial(val, maxDecimals=-1, summarizeAlways=false, summarizeM
+-	if (maxDecimals == -1 && summarizeAlways == false && summarizeMin == undefined)
++	if ((maxDecimals == -1 && summarizeAlways == false && summarizeMin == undefined) || (userSettings.displayCurrency == "btc" && val > 0 && val < 0.01))
+ 		+valueDisplay(val)
+ 
+ 	else
+@@ -462,16 +465,16 @@ mixin valueDisplaySpecial(val, maxDecimals=-1, summarizeAlways=false, summarizeM
  				//span #{JSON.stringify(parts)}
  				- var largeNumberData = utils.formatLargeNumberSignificant(parts.intVal, summarizeDecimals >= 0 ? summarizeDecimals : 2);
  				//span #{JSON.stringify(largeNumberData)} #{parts.intVal}
@@ -8698,7 +8861,7 @@ index 2b17d8f..0eaafc3 100644
  		meta(name="msapplication-config", content="./img/network-mainnet/browserconfig.xml")
  		meta(name="theme-color" content="#022e70")
 diff --git a/views/layout.pug b/views/layout.pug
-index 5743588..8d135d1 100644
+index 5743588..6711dbb 100644
 --- a/views/layout.pug
 +++ b/views/layout.pug
 @@ -9,218 +9,112 @@ html(lang="en")
@@ -8987,9 +9150,9 @@ index 5743588..8d135d1 100644
 +							.btn-group.ms-3
 +								each item in ["BTC", "sat"]
 +									if (userSettings.displayCurrency == item.toLowerCase())
-+										span.btn.btn-primary.btn-sm #{item == "BTC" ? "BLOZ" : "sat"}
++										span.btn.btn-primary.btn-sm #{item == "BTC" ? "BLOZ" : "rex"}
 +									else
-+										a.btn.btn-outline-primary.btn-sm(href=`./changeSetting?name=displayCurrency&value=${item.toLowerCase()}`) #{item == "BTC" ? "BLOZ" : "sat"}
++										a.btn.btn-outline-primary.btn-sm(href=`./changeSetting?name=displayCurrency&value=${item.toLowerCase()}`) #{item == "BTC" ? "BLOZ" : "rex"}
 +							hr.dropdown-divider.mt-2.mb-2
 +							span.dropdown-header Time zone
 +							.btn-group.ms-3
@@ -9144,9 +9307,50 @@ index 5743588..8d135d1 100644
 +
  		block endOfBody
 diff --git a/views/mempool-summary.pug b/views/mempool-summary.pug
-index e722562..921d8ee 100644
+index e722562..6045598 100644
 --- a/views/mempool-summary.pug
 +++ b/views/mempool-summary.pug
+@@ -41,7 +41,7 @@ block content
+ 				+summaryItem("Avg Fee")
+ 					span#avg-fee
+ 
+-				+summaryItem("Avg Fee Rate", null, "sat/vB")
++				+summaryItem("Avg Fee Rate", null, "rex/vB")
+ 					span#avg-fee-rate
+ 
+ 		+contentSection("Estimate Block Depth")
+@@ -52,7 +52,7 @@ block content
+ 					.me-4.d-inline-block.mb-3
+ 						h6.text-card-highlight.fw-light
+ 							span.text-uppercase Fee Rate
+-							small.ms-1 (sat/vB)
++							small.ms-1 (rex/vB)
+ 
+ 						- var feeRatesToEstimate = [1, 2, 3, 4, 5, 15, 25, 50, 75, 100, 150];
+ 
+@@ -73,11 +73,11 @@ block content
+ 					.me-4.d-inline-block.mb-3
+ 						h6.text-card-highlight.fw-light
+ 							span.text-uppercase Custom Fee Rate
+-							small.ms-1 (sat/vB)
++							small.ms-1 (rex/vB)
+ 
+ 						form.form-inline(method="post", action="javascript:void(0)", onsubmit=`estimateMempoolDepth($("#customFeeRate").val()); return false;` style="width: 200px;")
+ 							.input-group.input-group
+-								input.form-control.form-control(id="customFeeRate", type="text", name="customFeeRate", placeholder="sat/vB", value=(customFeeRate))
++								input.form-control.form-control(id="customFeeRate", type="text", name="customFeeRate", placeholder="rex/vB", value=(customFeeRate))
+ 								
+ 								button.btn.btn-primary(type="submit", aria-label="Search")
+ 									i.bi-search
+@@ -85,7 +85,7 @@ block content
+ 			hr.mt-1.mb-3
+ 
+ 			+summaryRow(3)
+-				+summaryItem("Fee Rate", null, "sat/vB")
++				+summaryItem("Fee Rate", null, "rex/vB")
+ 					span#estimate-fee-rate -
+ 
+ 				+summaryItem("Est. Block Depth")
 @@ -96,9 +96,15 @@ block content
  
  
@@ -9164,6 +9368,15 @@ index e722562..921d8ee 100644
  
  				hr.mt-3
  
+@@ -117,7 +123,7 @@ block content
+ 								th.text-end.text-card-highlight.text-uppercase.fw-light Avg Fee
+ 								th.text-end.text-card-highlight.fw-light
+ 									span.text-uppercase Avg Fee Rate
+-									small.ms-1 (sat/vB)
++									small.ms-1 (rex/vB)
+ 						tbody(id="fee-rate-table-body")
+ 							tr(id="fee-rate-table-row-prototype", style="display: none;")
+ 								td.data-label
 @@ -133,12 +139,14 @@ block content
  			
  
@@ -9181,6 +9394,15 @@ index e722562..921d8ee 100644
  
  			.row
  				.col
+@@ -150,7 +158,7 @@ block content
+ 										th.text-card-highlight.text-uppercase.fw-light Txid
+ 										th.text-end.text-card-highlight.fw-light
+ 											span.text-uppercase Fee Rate
+-											span.ms-2 (sat/vB)
++											span.ms-2 (rex/vB)
+ 
+ 								tbody(id="topfee-tx-table-body")
+ 									tr(id="topfee-tx-table-row-prototype", style="display: none;")
 @@ -221,12 +229,13 @@ block endOfBody
  				url: `./internal-api/mempool-summary-status?statusId=${statusId}`
  
@@ -9222,6 +9444,15 @@ index e722562..921d8ee 100644
  					interaction: {
  						intersect: false,
  						mode: 'index',
+@@ -360,7 +371,7 @@ block endOfBody
+ 							},
+ 							title: {
+ 								display: true,
+-								text: "Fee Rate (sat/vB)"
++								text: "Fee Rate (rex/vB)"
+ 							},
+ 						},
+ 						y: {
 @@ -403,6 +414,7 @@ block endOfBody
  					}]
  				},
@@ -9252,9 +9483,18 @@ index eccaa97..42974b9 100644
  
  
 diff --git a/views/next-block.pug b/views/next-block.pug
-index d2aeeb7..f36ba27 100644
+index d2aeeb7..0873c74 100644
 --- a/views/next-block.pug
 +++ b/views/next-block.pug
+@@ -20,7 +20,7 @@ block content
+ 						| #{blockTemplate.transactions.length.toLocaleString()}
+ 
+ 
+-					+summaryItem("Fee Rates", "Minimum / Median / Maximum fee rates for transaction expected to be included in the next block.", "sat/vB")
++					+summaryItem("Fee Rates", "Minimum / Median / Maximum fee rates for transaction expected to be included in the next block.", "rex/vB")
+ 						if (maxFeeRate != -1)
+ 							span.border-dotted(title="Minimum fee rate", data-bs-toggle="tooltip")
+ 								+numWithMutedDecimals(new Decimal(minFeeRate).toDP(2).toString())
 @@ -39,12 +39,17 @@ block content
  							span -
  
@@ -9276,6 +9516,15 @@ index d2aeeb7..f36ba27 100644
  				+contentSection(blockTemplate.transactions.length.toLocaleString() + " Transaction" + (blockTemplate.transactions.length == 1 ? "" : "s"))
  					.table-responsive
  						table.table.table-borderless.table-striped.mb-0
+@@ -54,7 +59,7 @@ block content
+ 									th.text-card-highlight.text-uppercase.fw-light ID
+ 									th.text-end.text-card-highlight.fw-light
+ 										span.text-uppercase Fee Rate
+-										small.ms-1 (sat/vB)
++										small.ms-1 (rex/vB)
+ 
+ 									th.text-end.text-card-highlight.text-uppercase.fw-light Fee
+ 									th.text-end.text-card-highlight.fw-light
 diff --git a/views/next-halving.pug b/views/next-halving.pug
 index 51fda52..c9801b8 100644
 --- a/views/next-halving.pug
@@ -9302,6 +9551,45 @@ index 628aaf8..8938ced 100644
  							- var difficultyData = utils.formatLargeNumber(getblockchaininfo.difficulty, 3);
  							span.border-dotted(title=parseFloat(getblockchaininfo.difficulty).toLocaleString(), data-bs-toggle="tooltip")
  								span #{difficultyData[0]}
+diff --git a/views/predicted-blocks.pug b/views/predicted-blocks.pug
+index 69c6959..872e0f8 100644
+--- a/views/predicted-blocks.pug
++++ b/views/predicted-blocks.pug
+@@ -36,7 +36,7 @@ block content
+ 							th.text-end N(tx)
+ 							th.text-end Σ Fees
+ 							th.text-end Fee Rate
+-								small.text-muted.fw-light.ms-1 (sat/vB)
++								small.text-muted.fw-light.ms-1 (rex/vB)
+ 							th.text-end % Full
+ 
+ 					tbody(id="block-table-body")
+diff --git a/views/projected-blocks-old.pug b/views/projected-blocks-old.pug
+index 0ff03eb..bd60445 100644
+--- a/views/projected-blocks-old.pug
++++ b/views/projected-blocks-old.pug
+@@ -25,7 +25,7 @@ block content
+ 								span.border-dotted(title="The number of transactions included in each block.", data-bs-toggle="tooltip") N(tx)
+ 
+ 							th.text-end
+-								span.border-dotted(title="The average fee (sat/vB) for all block transactions.", data-bs-toggle="tooltip") Avg Fee
++								span.border-dotted(title="The average fee (rex/vB) for all block transactions.", data-bs-toggle="tooltip") Avg Fee
+ 							
+ 							th.text-end Σ Fees
+ 							
+diff --git a/views/snippets/index-next-block.pug b/views/snippets/index-next-block.pug
+index b498cd6..ea71954 100644
+--- a/views/snippets/index-next-block.pug
++++ b/views/snippets/index-next-block.pug
+@@ -25,7 +25,7 @@ include ../includes/shared-mixins.pug
+ 					else
+ 						+numWithMutedDecimals(new Decimal(maxFeeRate).toDP(2).toString())
+ 
+-				span.text-tiny.text-muted.ms-1 sat/vB
++				span.text-tiny.text-muted.ms-1 rex/vB
+ 
+ 
+ 
 diff --git a/views/snippets/utxo-set.pug b/views/snippets/utxo-set.pug
 index e88cf25..3b940a2 100644
 --- a/views/snippets/utxo-set.pug
@@ -9328,3 +9616,16 @@ index e72f972..8ff2b17 100644
  						- var section = config.site.toolSections[sectionIndex];
  
  						+contentSection(section.name)
+diff --git a/views/transaction.pug b/views/transaction.pug
+index b8d221f..034596b 100644
+--- a/views/transaction.pug
++++ b/views/transaction.pug
+@@ -149,7 +149,7 @@ block content
+ 								+valueDisplay(currencyValue)
+ 
+ 						else
+-							+summaryItem("Fee Rate", null, "sat/vB")
++							+summaryItem("Fee Rate", null, "rex/vB")
+ 								if (!mempoolDetails && !global.txindexAvailable)
+ 									span.border-dotted(title="Determining the fee of confirmed transactions requires txindex to be enabled", data-bs-toggle="tooltip")
+ 										i.bi-backspace.text-danger.me-2
