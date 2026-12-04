@@ -8698,7 +8698,7 @@ index 2b17d8f..0eaafc3 100644
  		meta(name="msapplication-config", content="./img/network-mainnet/browserconfig.xml")
  		meta(name="theme-color" content="#022e70")
 diff --git a/views/layout.pug b/views/layout.pug
-index 5743588..59ff7b9 100644
+index 5743588..8d135d1 100644
 --- a/views/layout.pug
 +++ b/views/layout.pug
 @@ -9,218 +9,112 @@ html(lang="en")
@@ -8720,7 +8720,7 @@ index 5743588..59ff7b9 100644
  		+themeCss
 +		style.
 +			nav.bz-suite{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;padding:10px 24px;background:#05070a;border-bottom:1px solid rgba(111,231,255,.16);font-family:sans-serif}nav.bz-suite a{color:#bfc7d5;text-decoration:none}nav.bz-suite .bz-suite-brand img{height:40px;width:auto;vertical-align:middle}nav.bz-suite .bz-suite-links{display:flex;flex-wrap:wrap;gap:6px 18px}nav.bz-suite a.active{color:#2ee6a8}nav.bz-suite .bz-suite-live{display:none}
-+		link(rel="stylesheet", href="./style/bloz-theme.css?v=3")
++		link(rel="stylesheet", href="./style/bloz-theme.css?v=4")
 +		link(rel="stylesheet", href="https://bloz.org/assets/bloz-header.css?v=30")
  		
  
